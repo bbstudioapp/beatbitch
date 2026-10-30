@@ -121,7 +121,7 @@
       "name": "Mini Tempo",
       "duration_seconds": 14,
       "steps": [
-        {"time": 0, "text": "Überraschung. Schnelles Tempo, halt den Takt.", "mode": "rhythm", "from": "head", "to": "throat", "bpm": 125},
+        {"time": 0, "text": "Überraschung. Schnelles Tempo, bleib im Takt.", "mode": "rhythm", "from": "head", "to": "throat", "bpm": 125},
         {"time": 7, "text": "Schneller."}
       ]
     },
