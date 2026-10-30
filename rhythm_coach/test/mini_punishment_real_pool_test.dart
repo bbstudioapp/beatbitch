@@ -1,5 +1,6 @@
 import 'dart:ui' show Locale;
 
+import 'package:beat_bitch/career/models/unlock_key.dart';
 import 'package:beat_bitch/controllers/session_controller.dart';
 import 'package:beat_bitch/models/punishment.dart';
 import 'package:beat_bitch/models/session.dart';
@@ -106,6 +107,33 @@ void main() {
   }, timeout: const Timeout(Duration(seconds: 120)));
 
   test(
+      'une débutante (niveau 1, basics) ne tire aucune mini-punition qu\'elle '
+      'n\'a pas débloquée', () async {
+    final bundle = await PunishmentLoader().load(locale: const Locale('fr'));
+    final controller = _controllerFor(
+      bundle,
+      careerLevel: 1,
+      unlockedKeys: const {UnlockKey.basics},
+    );
+    final fired = <String>[];
+    controller.addListener(() {
+      final id = controller.currentPunishment?.id;
+      if (id != null && !fired.contains(id)) fired.add(id);
+    });
+
+    await controller.start();
+    final deadline = DateTime.now().add(const Duration(seconds: 75));
+    while (DateTime.now().isBefore(deadline) && fired.isEmpty) {
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    }
+    await controller.stop();
+
+    expect(fired, isEmpty,
+        reason: 'le tick a tiré une mini-punition hors des déblocages '
+            'de basics');
+  }, timeout: const Timeout(Duration(seconds: 120)));
+
+  test(
       'les quatre langues portent les mêmes mini-punitions, courtes et valides',
       () async {
     final loader = PunishmentLoader();
@@ -156,9 +184,15 @@ const _tenSecondPunishment = Punishment(
   ],
 );
 
-SessionController _controllerFor(PunishmentBundle bundle) {
+SessionController _controllerFor(
+  PunishmentBundle bundle, {
+  int careerLevel = 0,
+  Set<UnlockKey> unlockedKeys = const {},
+}) {
   return SessionController(
     miniPunishmentRate: 1.0,
+    careerLevel: careerLevel,
+    unlockedKeys: unlockedKeys,
     session: const Session(
       id: 'mini',
       name: 'mini',

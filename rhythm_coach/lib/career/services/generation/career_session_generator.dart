@@ -1940,8 +1940,8 @@ class CareerSessionGenerator {
 
   /// Génère une punition contextuelle pour la séance carrière (cf. §7 de la
   /// spec). À utiliser à la place du tirage dans `punishments.json` en mode
-  /// carrière. Hors carrière (Custom, scénarios JSON, mini-punitions
-  /// inopinées), le contrôleur garde le tirage statique.
+  /// carrière. Hors carrière (Custom, scénarios JSON), le contrôleur garde
+  /// le tirage statique.
   ///
   /// Algo : palette hardcodée de compositions « max humiliation qui passe »
   /// (parité avec `_finalPicker.pickFinal`), bornée par les ceilings de session et le
@@ -1957,6 +1957,88 @@ class CareerSessionGenerator {
   Punishment generatePunishment({
     required int level,
     required PhraseBank bank,
+    required Set<UnlockKey> unlockedKeys,
+    required CapabilityInputs capability,
+    SpecializationAllocation? specialization,
+    double humiliationCareer = 0.0,
+    double humiliationSession = 0.0,
+    double obedience = 100.0,
+    bool includeHand = true,
+    Map<SessionMode, double> coachModeWeights = const {},
+    AnatomyProfile anatomy = AnatomyProfile.defaults,
+  }) {
+    _preparePunishmentScratchpad(
+      level: level,
+      unlockedKeys: unlockedKeys,
+      capability: capability,
+      specialization: specialization,
+      humiliationCareer: humiliationCareer,
+      humiliationSession: humiliationSession,
+      obedience: obedience,
+      includeHand: includeHand,
+      coachModeWeights: coachModeWeights,
+      anatomy: anatomy,
+    );
+
+    // Palette + sélection + matérialisation déléguées à
+    // `PunishmentBuilder` (cf. `punishment_builder.dart`). Les
+    // dépendances d'instance (`isUnlocked`, `clampToCapability`,
+    // `pickPhraseForDraft`) sont threadées par callbacks au
+    // constructeur ; l'état du générateur a été (re)posé en haut de
+    // cette méthode pour que ces callbacks lisent des invariants
+    // cohérents.
+    return PunishmentBuilder(
+      humilCap: _config.humiliationCareer + _config.humiliationSession,
+      includeHand: includeHand,
+      bank: bank,
+      isUnlocked: _isUnlocked,
+      clampToCapability: _clampToCapability,
+      pickPhraseForDraft: _pickPhraseForDraft,
+    ).build();
+  }
+
+  /// Garde les punitions de [pool] dont chaque step franchit, sans être
+  /// modifié, les portes de [generatePunishment] : mode permis, unlock,
+  /// enveloppe de capacité.
+  List<Punishment> playablePunishments(
+    List<Punishment> pool, {
+    required int level,
+    required Set<UnlockKey> unlockedKeys,
+    required CapabilityInputs capability,
+    bool includeHand = true,
+  }) {
+    _preparePunishmentScratchpad(
+      level: level,
+      unlockedKeys: unlockedKeys,
+      capability: capability,
+      includeHand: includeHand,
+    );
+    return pool.where((p) => p.steps.every(_isStepPlayable)).toList();
+  }
+
+  bool _isStepPlayable(SessionStep step) {
+    if (step.isTextOnly) return true;
+    final mode = step.mode;
+    if (mode == null) return false;
+    final draft = StepDraft(
+      mode: mode,
+      bpm: step.bpm,
+      bpmEnd: step.bpmEnd,
+      from: step.from,
+      to: step.to,
+      duration: step.duration,
+    );
+    if (_config.isModeForbidden(mode) || !_isUnlocked(draft)) return false;
+    final clamped = _clampToCapability(draft);
+    return clamped.bpm == draft.bpm &&
+        clamped.bpmEnd == draft.bpmEnd &&
+        clamped.from == draft.from &&
+        clamped.to == draft.to &&
+        clamped.duration == draft.duration;
+  }
+
+  void _preparePunishmentScratchpad({
+    required int level,
     required Set<UnlockKey> unlockedKeys,
     required CapabilityInputs capability,
     SpecializationAllocation? specialization,
@@ -2006,22 +2088,6 @@ class CareerSessionGenerator {
     // cohérents. `_finalPicker` et `_positionPickers` sont initialisés par
     // sécurité (idempotence avec `generate()`).
     _initScratchpad(unlockedKeys: unlockedKeys, clearPatternBuffer: false);
-
-    // Palette + sélection + matérialisation déléguées à
-    // `PunishmentBuilder` (cf. `punishment_builder.dart`). Les
-    // dépendances d'instance (`isUnlocked`, `clampToCapability`,
-    // `pickPhraseForDraft`) sont threadées par callbacks au
-    // constructeur ; l'état du générateur a été (re)posé en haut de
-    // cette méthode pour que ces callbacks lisent des invariants
-    // cohérents.
-    return PunishmentBuilder(
-      humilCap: _config.humiliationCareer + _config.humiliationSession,
-      includeHand: includeHand,
-      bank: bank,
-      isUnlocked: _isUnlocked,
-      clampToCapability: _clampToCapability,
-      pickPhraseForDraft: _pickPhraseForDraft,
-    ).build();
   }
 
   /// Applique `BpmPacing.diversifyBpm` au draft si pertinent (modes avec

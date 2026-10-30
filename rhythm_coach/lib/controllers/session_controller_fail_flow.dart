@@ -365,9 +365,19 @@ extension FailFlowOrchestrator on SessionController {
       rngValue: _miniPunishmentRng.nextDouble(),
     );
     if (!shouldFire) return;
-    final shortPool = _punishmentBundle.miniPunishments
-        .where((p) => p.durationSeconds < 20)
-        .toList();
+    final shortPool = CareerSessionGenerator().playablePunishments(
+      _punishmentBundle.miniPunishments
+          .where((p) => p.durationSeconds < 20)
+          .toList(),
+      level: _careerLevel,
+      unlockedKeys: _unlockedKeys,
+      capability: CapabilityInputs(
+        profile: _capabilityProfile,
+        sessionCeilings: _capabilityTracker?.sessionCeilings ?? const {},
+        overloadAxis: _capabilityOverloadAxis,
+      ),
+      includeHand: _includeHand,
+    );
     if (shortPool.isEmpty) return;
     final p = shortPool[_miniPunishmentRng.nextInt(shortPool.length)];
     _miniPunishmentsTriggered++;
