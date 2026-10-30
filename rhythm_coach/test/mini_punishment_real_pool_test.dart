@@ -141,12 +141,12 @@ void main() {
       for (final lang in const ['fr', 'en', 'de', 'es'])
         lang: await loader.load(locale: Locale(lang)),
     };
-    final frIds = byLang['fr']!.miniPunishments.map((p) => p.id).toList();
+    final frShapes = byLang['fr']!.miniPunishments.map(_shape).toList();
 
-    expect(frIds.length, inInclusiveRange(4, 6));
+    expect(frShapes.length, inInclusiveRange(4, 6));
     for (final e in byLang.entries) {
       final pool = e.value.miniPunishments;
-      expect(pool.map((p) => p.id).toList(), frIds, reason: e.key);
+      expect(pool.map(_shape).toList(), frShapes, reason: e.key);
       for (final p in pool) {
         expect(p.durationSeconds, lessThan(20), reason: '${e.key} ${p.id}');
         for (final step in p.steps) {
@@ -173,6 +173,17 @@ void main() {
     }
   });
 }
+
+String _shape(Punishment p) =>
+    '${p.id} ${p.durationSeconds}s ${p.steps.map((s) => [
+          s.time,
+          s.mode,
+          s.from,
+          s.to,
+          s.bpm,
+          s.bpmEnd,
+          s.duration,
+        ]).toList()}';
 
 const _tenSecondPunishment = Punishment(
   id: 'dix_secondes',
