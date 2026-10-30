@@ -86,16 +86,16 @@
       "name": "Mini Kehle",
       "duration_seconds": 12,
       "steps": [
-        {"time": 0, "text": "Überraschungsstrafe. Kehle, sofort.", "mode": "rhythm", "from": "throat", "to": "full", "bpm": 90},
+        {"time": 0, "text": "Überraschungsstrafe. Kehle, sofort.", "mode": "rhythm", "from": "throat", "to": "full", "bpm": 70},
         {"time": 6, "text": "Steck es weg."}
       ]
     },
     {
       "id": "mini_hold_gorge",
       "name": "Mini Kehlen-Hold",
-      "duration_seconds": 11,
+      "duration_seconds": 8,
       "steps": [
-        {"time": 0, "text": "Überraschung. Halt ihn in der Kehle.", "mode": "hold", "to": "throat", "duration": 8}
+        {"time": 0, "text": "Überraschung. Halt ihn in der Kehle.", "mode": "hold", "to": "throat", "duration": 5}
       ]
     },
     {
@@ -103,7 +103,7 @@
       "name": "Mini Schwanzschläge",
       "duration_seconds": 10,
       "steps": [
-        {"time": 0, "text": "Überraschung. Schwanzschläge, schnell.", "mode": "biffle", "bpm": 140},
+        {"time": 0, "text": "Überraschung. Schwanzschläge, hör nicht auf.", "mode": "biffle", "bpm": 70},
         {"time": 5, "text": "Härter, Schlampe."}
       ]
     },
@@ -130,7 +130,7 @@
       "name": "Mini Spitze",
       "duration_seconds": 12,
       "steps": [
-        {"time": 0, "text": "Überraschung. Nur die Spitze, schnell, hör nicht auf.", "mode": "rhythm", "from": "tip", "to": "head", "bpm": 110},
+        {"time": 0, "text": "Überraschung. Nur die Spitze, hör nicht auf.", "mode": "rhythm", "from": "tip", "to": "head", "bpm": 80},
         {"time": 6, "text": "Mach weiter, Schlampe, nicht langsamer werden."}
       ]
     }

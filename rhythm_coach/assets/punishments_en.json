@@ -86,16 +86,16 @@
       "name": "Mini Throat",
       "duration_seconds": 12,
       "steps": [
-        {"time": 0, "text": "Surprise punishment. Throat, right now.", "mode": "rhythm", "from": "throat", "to": "full", "bpm": 90},
+        {"time": 0, "text": "Surprise punishment. Throat, right now.", "mode": "rhythm", "from": "throat", "to": "full", "bpm": 70},
         {"time": 6, "text": "Take it."}
       ]
     },
     {
       "id": "mini_hold_gorge",
       "name": "Mini Throat Hold",
-      "duration_seconds": 11,
+      "duration_seconds": 8,
       "steps": [
-        {"time": 0, "text": "Surprise. Hold it in your throat.", "mode": "hold", "to": "throat", "duration": 8}
+        {"time": 0, "text": "Surprise. Hold it in your throat.", "mode": "hold", "to": "throat", "duration": 5}
       ]
     },
     {
@@ -103,7 +103,7 @@
       "name": "Mini Cock Slaps",
       "duration_seconds": 10,
       "steps": [
-        {"time": 0, "text": "Surprise. Cock slaps, fast.", "mode": "biffle", "bpm": 140},
+        {"time": 0, "text": "Surprise. Cock slaps, don't stop.", "mode": "biffle", "bpm": 70},
         {"time": 5, "text": "Harder, slut."}
       ]
     },
@@ -130,7 +130,7 @@
       "name": "Mini Tip",
       "duration_seconds": 12,
       "steps": [
-        {"time": 0, "text": "Surprise. Just the tip, fast, don't stop.", "mode": "rhythm", "from": "tip", "to": "head", "bpm": 110},
+        {"time": 0, "text": "Surprise. Just the tip, don't stop.", "mode": "rhythm", "from": "tip", "to": "head", "bpm": 80},
         {"time": 6, "text": "Keep going, slut, don't slow down."}
       ]
     }

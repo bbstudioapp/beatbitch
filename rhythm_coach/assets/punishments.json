@@ -86,16 +86,16 @@
       "name": "Mini Gorge",
       "duration_seconds": 12,
       "steps": [
-        {"time": 0, "text": "Punition surprise. Gorge, tout de suite.", "mode": "rhythm", "from": "throat", "to": "full", "bpm": 90},
+        {"time": 0, "text": "Punition surprise. Gorge, tout de suite.", "mode": "rhythm", "from": "throat", "to": "full", "bpm": 70},
         {"time": 6, "text": "Encaisse."}
       ]
     },
     {
       "id": "mini_hold_gorge",
       "name": "Mini Hold Gorge",
-      "duration_seconds": 11,
+      "duration_seconds": 8,
       "steps": [
-        {"time": 0, "text": "Surprise. Tiens-la en gorge.", "mode": "hold", "to": "throat", "duration": 8}
+        {"time": 0, "text": "Surprise. Tiens-la en gorge.", "mode": "hold", "to": "throat", "duration": 5}
       ]
     },
     {
@@ -103,7 +103,7 @@
       "name": "Mini Biffle",
       "duration_seconds": 10,
       "steps": [
-        {"time": 0, "text": "Surprise. Biffle, vite.", "mode": "biffle", "bpm": 140},
+        {"time": 0, "text": "Surprise. Biffle, sans t'arrêter.", "mode": "biffle", "bpm": 70},
         {"time": 5, "text": "Plus fort salope."}
       ]
     },
@@ -130,7 +130,7 @@
       "name": "Mini Bout",
       "duration_seconds": 12,
       "steps": [
-        {"time": 0, "text": "Surprise. Juste le bout, vite, sans t'arrêter.", "mode": "rhythm", "from": "tip", "to": "head", "bpm": 110},
+        {"time": 0, "text": "Surprise. Juste le bout, sans t'arrêter.", "mode": "rhythm", "from": "tip", "to": "head", "bpm": 80},
         {"time": 6, "text": "Continue, salope, ne ralentis pas."}
       ]
     }
