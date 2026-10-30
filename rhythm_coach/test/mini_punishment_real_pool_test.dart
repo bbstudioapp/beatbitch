@@ -107,8 +107,8 @@ void main() {
   }, timeout: const Timeout(Duration(seconds: 120)));
 
   test(
-      'une débutante (niveau 1, basics) ne tire aucune mini-punition qu\'elle '
-      'n\'a pas débloquée', () async {
+      'une débutante (niveau 1, basics) ne tire que la mini-punition jouable '
+      'avec basics', () async {
     final bundle = await PunishmentLoader().load(locale: const Locale('fr'));
     final controller = _controllerFor(
       bundle,
@@ -128,8 +128,8 @@ void main() {
     }
     await controller.stop();
 
-    expect(fired, isEmpty,
-        reason: 'le tick a tiré une mini-punition hors des déblocages '
+    expect(fired, ['mini_bout'],
+        reason: 'le tick doit tirer, et seulement dans les déblocages '
             'de basics');
   }, timeout: const Timeout(Duration(seconds: 120)));
 

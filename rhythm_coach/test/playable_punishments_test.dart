@@ -1,3 +1,5 @@
+import 'dart:ui' show Locale;
+
 import 'package:beat_bitch/career/models/career_generation_inputs.dart';
 import 'package:beat_bitch/career/models/unlock_key.dart';
 import 'package:beat_bitch/career/services/generation/career_session_generator.dart';
@@ -6,6 +8,7 @@ import 'package:beat_bitch/models/session.dart';
 import 'package:beat_bitch/models/session_step.dart';
 import 'package:beat_bitch/services/capability_axis.dart';
 import 'package:beat_bitch/services/capability_service.dart';
+import 'package:beat_bitch/services/punishment_loader.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Punishment _punishment(String id, SessionStep step) => Punishment(
@@ -85,6 +88,8 @@ List<String> _playable({
         .toList();
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   test('basics seul : seul le geste sans clé reste jouable', () {
     expect(_playable(unlocks: {UnlockKey.basics}), ['superficiel']);
   });
@@ -147,5 +152,20 @@ void main() {
       capability: const CapabilityInputs(),
     );
     expect(r, isEmpty);
+  });
+
+  test(
+      'le vrai pool, dans chaque langue : basics seul ne laisse que '
+      'mini_bout', () async {
+    for (final lang in const ['fr', 'en', 'de', 'es']) {
+      final bundle = await PunishmentLoader().load(locale: Locale(lang));
+      final playable = CareerSessionGenerator(seed: 1).playablePunishments(
+        bundle.miniPunishments,
+        level: 1,
+        unlockedKeys: {UnlockKey.basics},
+        capability: const CapabilityInputs(),
+      );
+      expect(playable.map((p) => p.id).toList(), ['mini_bout'], reason: lang);
+    }
   });
 }
