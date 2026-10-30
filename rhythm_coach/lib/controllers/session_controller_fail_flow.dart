@@ -78,9 +78,6 @@ extension FailFlowOrchestrator on SessionController {
 
     try {
       _failPhase = FailPhase.phrase;
-      // On résout immédiatement : le contenu stocké dans `_currentFailPhrase`
-      // est la version affichable (sans `{name}`). Le speak qui suit est
-      // alors un pass-through pour le placeholder déjà absent.
       final swallowPool = _punishmentBundle.failPhrasesSwallow;
       final usingSwallowPool =
           _swallowMode == SwallowMode.forbidden && swallowPool.isNotEmpty;
@@ -324,7 +321,7 @@ extension FailFlowOrchestrator on SessionController {
       }
     }
 
-    tick(); // déclenche le step à t=0 sans attendre
+    tick();
     _punishmentTicker =
         Timer.periodic(SessionController._tickInterval, (_) => tick());
 
