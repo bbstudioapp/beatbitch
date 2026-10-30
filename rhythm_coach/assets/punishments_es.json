@@ -79,5 +79,51 @@
         {"time": 18, "text": "Más rápido, puta."}
       ]
     }
+  ],
+  "mini_punishments": [
+    {
+      "id": "mini_gorge",
+      "name": "Mini Garganta",
+      "duration_seconds": 12,
+      "steps": [
+        {"time": 0, "text": "Castigo sorpresa. Garganta, ahora mismo.", "mode": "rhythm", "from": "throat", "to": "full", "bpm": 90},
+        {"time": 6, "text": "Resiste."}
+      ]
+    },
+    {
+      "id": "mini_hold_gorge",
+      "name": "Mini Hold Garganta",
+      "duration_seconds": 11,
+      "steps": [
+        {"time": 0, "text": "Sorpresa. Mantenla en la garganta.", "mode": "hold", "to": "throat", "duration": 8}
+      ]
+    },
+    {
+      "id": "mini_biffle",
+      "name": "Mini Vergazos",
+      "duration_seconds": 10,
+      "steps": [
+        {"time": 0, "text": "Sorpresa. Vergazos, rápido.", "mode": "biffle", "bpm": 140},
+        {"time": 5, "text": "Más fuerte, puta."}
+      ]
+    },
+    {
+      "id": "mini_lick_lent",
+      "name": "Mini Lamida Lenta",
+      "duration_seconds": 16,
+      "steps": [
+        {"time": 0, "text": "Sorpresa. Lame despacio, sin parar.", "mode": "lick", "from": "tip", "to": "full", "bpm": 55},
+        {"time": 8, "text": "Escupe encima y sigue."}
+      ]
+    },
+    {
+      "id": "mini_cadence",
+      "name": "Mini Ritmo",
+      "duration_seconds": 14,
+      "steps": [
+        {"time": 0, "text": "Sorpresa. Ritmo rápido, sin aflojar.", "mode": "rhythm", "from": "head", "to": "throat", "bpm": 125},
+        {"time": 7, "text": "Más rápido."}
+      ]
+    }
   ]
 }

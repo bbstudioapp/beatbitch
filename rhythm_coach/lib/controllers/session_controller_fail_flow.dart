@@ -365,7 +365,7 @@ extension FailFlowOrchestrator on SessionController {
       rngValue: _miniPunishmentRng.nextDouble(),
     );
     if (!shouldFire) return;
-    final shortPool = _punishmentBundle.punishments
+    final shortPool = _punishmentBundle.miniPunishments
         .where((p) => p.durationSeconds < 20)
         .toList();
     if (shortPool.isEmpty) return;

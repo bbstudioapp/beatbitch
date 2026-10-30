@@ -42,10 +42,16 @@ class PunishmentLoader {
         .map((e) => Punishment.fromJson(e as Map<String, dynamic>))
         .toList();
 
+    final miniPunishments =
+        (data['mini_punishments'] as List<dynamic>? ?? const [])
+            .map((e) => Punishment.fromJson(e as Map<String, dynamic>))
+            .toList();
+
     return PunishmentBundle(
       failPhrases: phrases,
       failPhrasesSwallow: swallowPhrases,
       punishments: punishments,
+      miniPunishments: miniPunishments,
     );
   }
 
@@ -83,10 +89,15 @@ class PunishmentBundle {
 
   final List<Punishment> punishments;
 
+  /// Pool du tick mini-punition, distinct de [punishments] : le tirage d'après
+  /// un fail ne lit que ce dernier.
+  final List<Punishment> miniPunishments;
+
   const PunishmentBundle({
     required this.failPhrases,
     this.failPhrasesSwallow = const [],
     required this.punishments,
+    this.miniPunishments = const [],
   });
 
   bool get isEmpty => failPhrases.isEmpty || punishments.isEmpty;

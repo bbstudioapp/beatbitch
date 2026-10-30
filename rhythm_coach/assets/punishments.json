@@ -79,5 +79,51 @@
         {"time": 18, "text": "Plus vite salope."}
       ]
     }
+  ],
+  "mini_punishments": [
+    {
+      "id": "mini_gorge",
+      "name": "Mini Gorge",
+      "duration_seconds": 12,
+      "steps": [
+        {"time": 0, "text": "Punition surprise. Gorge, tout de suite.", "mode": "rhythm", "from": "throat", "to": "full", "bpm": 90},
+        {"time": 6, "text": "Encaisse."}
+      ]
+    },
+    {
+      "id": "mini_hold_gorge",
+      "name": "Mini Hold Gorge",
+      "duration_seconds": 11,
+      "steps": [
+        {"time": 0, "text": "Surprise. Tiens-la en gorge.", "mode": "hold", "to": "throat", "duration": 8}
+      ]
+    },
+    {
+      "id": "mini_biffle",
+      "name": "Mini Biffle",
+      "duration_seconds": 10,
+      "steps": [
+        {"time": 0, "text": "Surprise. Biffle, vite.", "mode": "biffle", "bpm": 140},
+        {"time": 5, "text": "Plus fort salope."}
+      ]
+    },
+    {
+      "id": "mini_lick_lent",
+      "name": "Mini Lick Lent",
+      "duration_seconds": 16,
+      "steps": [
+        {"time": 0, "text": "Surprise. Lèche, lentement, sans t'arrêter.", "mode": "lick", "from": "tip", "to": "full", "bpm": 55},
+        {"time": 8, "text": "Crache dessus et continue."}
+      ]
+    },
+    {
+      "id": "mini_cadence",
+      "name": "Mini Cadence",
+      "duration_seconds": 14,
+      "steps": [
+        {"time": 0, "text": "Surprise. Cadence rapide, garde le rythme.", "mode": "rhythm", "from": "head", "to": "throat", "bpm": 125},
+        {"time": 7, "text": "Plus vite."}
+      ]
+    }
   ]
 }
