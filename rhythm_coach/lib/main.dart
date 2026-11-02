@@ -16,6 +16,7 @@ import 'services/locale_service.dart';
 import 'services/onboarding_service.dart';
 import 'services/platform_capabilities.dart';
 import 'services/profile_reconciliation.dart';
+import 'services/proven_depth_reconciliation.dart';
 import 'services/surprise_alert_service.dart';
 import 'services/surprise_lifecycle_observer.dart';
 import 'services/surprise_notifications_bootstrap.dart';
@@ -31,6 +32,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await LocaleService.instance.init();
   await ProfileReconciliation.runIfNeeded();
+  await ProvenDepthReconciliation.runIfNeeded();
   await AdultConsentService.instance.init();
   await OnboardingService.instance.init();
   await CoachPhrasesService.instance.ensureLoaded();

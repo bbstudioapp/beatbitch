@@ -9,6 +9,7 @@ import 'capability_axis.dart';
 import 'capability_history.dart';
 import 'locale_service.dart';
 import 'profile_reconciliation.dart';
+import 'proven_depth_reconciliation.dart';
 import 'tts_service.dart';
 
 /// Inverse de [DiagnosticExportService] : réécrit l'état persisté
@@ -307,6 +308,9 @@ class DiagnosticImportService {
       ProfileReconciliation.flagKey,
       ProfileReconciliation.reportKey,
       ProfileReconciliation.ranAtKey,
+      ProvenDepthReconciliation.flagKey,
+      ProvenDepthReconciliation.reportKey,
+      ProvenDepthReconciliation.ranAtKey,
     };
     for (final k in keys) {
       await _prefs.remove(k);

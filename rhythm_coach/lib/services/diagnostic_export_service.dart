@@ -12,6 +12,7 @@ import 'capability_history.dart';
 import 'diagnostic_export_integrity.dart';
 import 'locale_service.dart';
 import 'profile_reconciliation.dart';
+import 'proven_depth_reconciliation.dart';
 import 'tts_service.dart';
 
 /// Options de l'export diagnostic. Seul levier exposé à la joueuse pour
@@ -509,11 +510,17 @@ class DiagnosticExportService {
   /// la passe a tourné sans rien modifier (le cas d'un profil sain).
   Map<String, dynamic> _reconciliation() {
     final report = ProfileReconciliation.storedReport(_prefs);
+    final depthReport = ProvenDepthReconciliation.storedReport(_prefs);
     return <String, dynamic>{
       'bpmRunawayV1': <String, dynamic>{
         'ran': _prefs.getBool(ProfileReconciliation.flagKey) ?? false,
         'ranAt': _prefs.getString(ProfileReconciliation.ranAtKey),
         if (report != null) 'changes': report.toJson(),
+      },
+      'provenDepthV1': <String, dynamic>{
+        'ran': _prefs.getBool(ProvenDepthReconciliation.flagKey) ?? false,
+        'ranAt': _prefs.getString(ProvenDepthReconciliation.ranAtKey),
+        if (depthReport != null) 'changes': depthReport.toJson(),
       },
     };
   }
