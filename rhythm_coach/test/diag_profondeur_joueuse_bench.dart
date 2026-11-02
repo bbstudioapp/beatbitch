@@ -157,7 +157,8 @@ class Rejeu {
   /// crédit de la valeur prouvée (`recordChallengeReached`).
   void _defi(Challenge ch, {required bool failed, required int t}) {
     final b = builderForAxis(ch.axis)
-      ..start(challenge: ch, profile: profile, unlocks: unlocks, rng: Random(t));
+      ..start(
+          challenge: ch, profile: profile, unlocks: unlocks, rng: Random(t));
     SessionStep? last;
     for (var seg = b.next(); seg != null; seg = b.next()) {
       _apply(seg);
@@ -514,8 +515,7 @@ void main() {
 
   test('surcharge : tirage de l\'axe surchargé sur son profil', () async {
     final banc = Banc(
-        seedBase: 0,
-        rattrapage: Platform.environment['BB_RATTRAPAGE'] == '1');
+        seedBase: 0, rattrapage: Platform.environment['BB_RATTRAPAGE'] == '1');
     await banc.monter();
     final prefs = await SharedPreferences.getInstance();
     final profile = await CapabilityService().snapshotProfile();
