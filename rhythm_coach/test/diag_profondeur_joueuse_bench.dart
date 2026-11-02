@@ -160,7 +160,9 @@ class Rejeu {
       ..start(
           challenge: ch, profile: profile, unlocks: unlocks, rng: Random(t));
     SessionStep? last;
-    for (var seg = b.next(); seg != null; seg = b.next()) {
+    for (var n = 0; n < 60 && !b.thresholdReached; n++) {
+      final seg = b.next();
+      if (seg == null) break;
       _apply(seg);
       last = seg;
     }
