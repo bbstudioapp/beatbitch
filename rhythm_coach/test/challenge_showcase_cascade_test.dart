@@ -3,10 +3,18 @@ import 'dart:math';
 import 'package:beat_bitch/career/models/session_length_choice.dart';
 import 'package:beat_bitch/career/models/specialization.dart';
 import 'package:beat_bitch/career/services/challenge_service.dart';
+import 'package:beat_bitch/career/services/generation/capability_clamps.dart';
 import 'package:beat_bitch/services/capability_axis.dart';
 import 'package:beat_bitch/services/capability_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+CapabilityAxis? _standardPick(CapabilityProfile profile) =>
+    CapabilityClamps.pickOverloadAxis(
+      profile: profile,
+      ceilings: const {},
+      rng: Random(0),
+    ).axis;
 
 void main() {
   setUp(() {
@@ -105,7 +113,7 @@ void main() {
         maxChallengeDurationSeconds: _noTruncationCap,
       );
       expect(challenge, isNotNull);
-      expect(challenge!.axis, CapabilityAxis.holdThroatStreak);
+      expect(challenge!.axis, _standardPick(profile));
     });
 
     test('showcase=endurance + axe excluded → fallback', () async {
@@ -215,7 +223,7 @@ void main() {
         showcaseBranch: SpecializationBranch.obeissance,
       );
       expect(challenge, isNotNull);
-      expect(challenge!.axis, CapabilityAxis.holdThroatStreak);
+      expect(challenge!.axis, _standardPick(profile));
     });
   });
 }

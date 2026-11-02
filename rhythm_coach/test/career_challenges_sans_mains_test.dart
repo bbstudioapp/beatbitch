@@ -2,6 +2,7 @@ import 'package:beat_bitch/career/models/coach_catalog.dart';
 import 'package:beat_bitch/career/screens/career_screen.dart';
 import 'package:beat_bitch/career/services/challenge_service.dart';
 import 'package:beat_bitch/career/services/coach_loader.dart';
+import 'package:beat_bitch/career/services/generation/capability_clamps.dart';
 import 'package:beat_bitch/l10n/app_localizations.dart';
 import 'package:beat_bitch/main.dart' show coachService;
 import 'package:beat_bitch/models/session.dart';
@@ -14,6 +15,7 @@ import 'package:beat_bitch/services/capability_axis.dart';
 import 'package:beat_bitch/services/coach_phrases_loader.dart';
 import 'package:beat_bitch/services/tts_service.dart';
 import 'package:beat_bitch/services/user_profile_service.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -146,9 +148,9 @@ void main() {
     }
   });
 
-  testWidgets(
-      'mains coupées : aucun défi biffle, même s\'il gagnerait le tirage',
-      (tester) async {
+  Future<List<String>> lancer(WidgetTester tester) async {
+    final prefs = await SharedPreferences.getInstance();
+    final avant = prefs.getStringList(ChallengeService.keyLastSessionAxes);
     await tester.runAsync(() async {
       await CoachPhrasesService.instance.ensureLoaded();
       await coachService.load();
@@ -175,20 +177,30 @@ void main() {
             .byType(SessionScreen, skipOffstage: false)
             .evaluate()
             .isNotEmpty);
-
-    final prefs = await SharedPreferences.getInstance();
     late List<String> axes;
     await _until(tester, () {
       axes = prefs.getStringList(ChallengeService.keyLastSessionAxes) ??
           const <String>[];
-      return axes.isNotEmpty;
+      return axes.isNotEmpty && !listEquals(axes, avant);
     });
     expect(prefs.getBool('career.include_hand'), isFalse,
         reason: 'témoin : aucune milestone n\'a forcé les mains');
-    expect(
-        axes,
-        isNot(anyOf(contains(CapabilityAxis.biffleStreak.storageKey),
-            contains(CapabilityAxis.biffleBpmMax.storageKey))),
-        reason: 'défis tirés : $axes');
+    return axes;
+  }
+
+  final sansBiffle = isNot(anyOf(
+      contains(CapabilityAxis.biffleStreak.storageKey),
+      contains(CapabilityAxis.biffleBpmMax.storageKey)));
+
+  testWidgets(
+      'mains coupées : aucun défi biffle, ni au 1er tirage ni au 2e essai, '
+      'même seul axe prouvé', (tester) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(ChallengeService.keyLastSessionAxes, [
+      for (final a in CapabilityClamps.overloadableAxes)
+        if (!CapabilityClamps.handAxes.contains(a)) a.storageKey,
+    ]);
+    final axes = await lancer(tester);
+    expect(axes, sansBiffle, reason: 'défis tirés : $axes');
   });
 }
