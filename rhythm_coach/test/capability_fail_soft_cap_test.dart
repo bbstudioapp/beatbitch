@@ -101,8 +101,8 @@ void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
   test(
-      'rythme profond, vitesse sondée : BPM et profondeur accusés, streaks '
-      'vivants intacts', () async {
+      'rythme profond au comfort, vitesse sondée : BPM accusé, profondeur '
+      'épargnée, streaks vivants intacts', () async {
     final svc = CapabilityService();
     final before = await _seedProfile(svc);
     final report =
@@ -116,13 +116,12 @@ void main() {
     expect(after.comfortOf(CapabilityAxis.rhythmBpmCeilThroat),
         closeTo(100 * CapabilityRegulator.kRatchetDownFactor, 1e-9));
     expect(after.comfortOf(CapabilityAxis.rhythmDepthMax),
-        Position.mid.index.toDouble());
+        Position.throat.index.toDouble());
 
     expect(
         _offRule(before, after, report, {
           CapabilityAxis.rhythmBpmCeilThroat: 85,
           CapabilityAxis.gorgeCrossingsBpmThroat: 85,
-          CapabilityAxis.rhythmDepthMax: 2,
         }),
         isEmpty);
   });
@@ -144,7 +143,7 @@ void main() {
 
     expect(
         _offRule(before, after, report, {
-          CapabilityAxis.rhythmDepthMax: 2,
+          CapabilityAxis.rhythmDepthMax: 3,
           CapabilityAxis.rhythmBpmCeilFull: 68,
         }),
         isEmpty);
@@ -165,7 +164,7 @@ void main() {
 
     expect(
         _offRule(before, after, report, {
-          CapabilityAxis.rhythmDepthMax: 2,
+          CapabilityAxis.rhythmDepthMax: 3,
           CapabilityAxis.rhythmBpmCeilFull: 68,
           CapabilityAxis.gorgeCrossingsBpmFull: 68,
         }),
@@ -211,7 +210,7 @@ void main() {
     final svc = CapabilityService();
     final before = await _seedProfile(svc);
     final report = _failEachRhythm([
-      (Position.mid, Position.throat, 112),
+      (Position.throat, Position.full, 40),
       (Position.tip, Position.head, 40),
     ]);
     expect(report.sessionCeilings[CapabilityAxis.rhythmDepthMax],
@@ -222,9 +221,8 @@ void main() {
 
     expect(
         _offRule(before, after, report, {
-          CapabilityAxis.rhythmBpmCeilThroat: 85,
-          CapabilityAxis.gorgeCrossingsBpmThroat: 85,
-          CapabilityAxis.rhythmDepthMax: 2,
+          CapabilityAxis.rhythmDepthMax: 3,
+          CapabilityAxis.rhythmBpmCeilFull: 68,
         }),
         isEmpty);
   });
@@ -244,7 +242,6 @@ void main() {
         _offRule(before, after, report, {
           CapabilityAxis.rhythmBpmCeilThroat: 85,
           CapabilityAxis.gorgeCrossingsBpmThroat: 85,
-          CapabilityAxis.rhythmDepthMax: 2,
           CapabilityAxis.rhythmBpmCeilShallow: 119,
         }),
         isEmpty);
@@ -417,7 +414,6 @@ void main() {
     expect(
         _offRule(before, after, report, {
           CapabilityAxis.rhythmBpmCeilThroat: 85,
-          CapabilityAxis.rhythmDepthMax: 2,
         }),
         isEmpty);
   });
