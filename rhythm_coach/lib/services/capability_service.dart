@@ -164,18 +164,26 @@ class CapabilityRegulator {
     if (frozen.containsKey(CapabilityAxis.noswallowStreak)) {
       return const {CapabilityAxis.noswallowStreak};
     }
-    return accusedAxes(attributeTapOut(frozen, profile), frozen);
+    return accusedAxes(attributeTapOut(frozen, profile), frozen, profile);
   }
 
   static Set<CapabilityAxis> accusedAxes(
     CapabilityAxis? attributed,
     Map<CapabilityAxis, double> ceilings,
+    CapabilityProfile profile,
   ) {
     if (attributed == null) return const {};
     final depth = ceilings[CapabilityAxis.rhythmDepthMax];
     final group = depth == null ? const <CapabilityAxis>{} : _deepRhythm(depth);
     if (!group.contains(attributed)) return {attributed};
-    return group.where(ceilings.containsKey).toSet();
+    final depthComfort = profile.comfortOf(CapabilityAxis.rhythmDepthMax);
+    final depthHeld = depthComfort != null && depth! <= depthComfort;
+    return {
+      for (final a in group)
+        if (ceilings.containsKey(a) &&
+            !(depthHeld && a == CapabilityAxis.rhythmDepthMax))
+          a,
+    };
   }
 
   static Set<CapabilityAxis> _deepRhythm(double depth) {
@@ -260,11 +268,9 @@ class CapabilityRegulator {
     }
 
     if (sessionCeiling != null && hardNegative) {
-      if (isDepthCran) {
-        comfort = (comfort - 1).clamp(0.0, prev.comfort!);
-      } else if (isMinimize) {
+      if (isMinimize) {
         comfort = comfort / kRatchetDownFactor;
-      } else {
+      } else if (!isDepthCran) {
         comfort = comfort * kRatchetDownFactor;
       }
       sr = _ema(sr, 0.0);
