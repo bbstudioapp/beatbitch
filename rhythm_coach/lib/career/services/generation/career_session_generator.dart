@@ -443,11 +443,13 @@ class CareerSessionGenerator {
   ({CapabilityAxis? axis, double factor}) _pickOverload({
     required CapabilityProfile? profile,
     required Map<CapabilityAxis, double> ceilings,
+    required bool includeHand,
   }) {
     final pick = CapabilityClamps.pickOverloadAxis(
       profile: profile,
       ceilings: ceilings,
       rng: _rng,
+      includeHand: includeHand,
     );
     if (kDebugMode && pick.axis != null) {
       final sr = profile?.stateOf(pick.axis!).successRate ?? 0.0;
@@ -661,6 +663,7 @@ class CareerSessionGenerator {
     final overload = _pickOverload(
       profile: capability.profile,
       ceilings: capability.sessionCeilings,
+      includeHand: includeHand,
     );
     _config = SessionConfig(
       level: level,

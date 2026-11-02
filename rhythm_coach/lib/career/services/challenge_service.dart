@@ -218,6 +218,7 @@ class ChallengeService {
     required int maxChallengeDurationSeconds,
     SpecializationBranch? showcaseBranch,
     Set<UnlockKey> unlocks = const {},
+    bool includeHand = true,
   }) async {
     if (isTutorial) {
       return _buildTutorialChallenge();
@@ -242,6 +243,7 @@ class ChallengeService {
       ...excludeAxes,
       ...depthGated,
       ...unlockGated,
+      if (!includeHand) ...CapabilityClamps.handAxes,
     };
     // Cascade showcase (spec § 5.1, étape 1) : si une branche est en
     // tête de file `SpecializationService.peekShowcase()`, on essaye de

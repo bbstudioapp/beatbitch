@@ -416,6 +416,7 @@ class _CareerScreenState extends State<CareerScreen> {
           // Gating par unlock : les défis « modèle gorge » (apnée /
           // engagement) exigent des unlocks préalables (cf. spec § bug 5).
           unlocks: unlockedKeys,
+          includeHand: includeHand,
         );
         // 2ᵉ essai : on retombe sur l'ancien tirage (pool restreinte
         // accepte la répétition inter-sessions plutôt que de générer
@@ -431,6 +432,7 @@ class _CareerScreenState extends State<CareerScreen> {
                 effectiveLengthChoice.maxChallengeDurationSeconds,
             showcaseBranch: isFirst ? showcaseBranch : null,
             unlocks: unlockedKeys,
+            includeHand: includeHand,
           );
         }
         if (next == null) break;

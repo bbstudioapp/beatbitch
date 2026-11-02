@@ -93,6 +93,15 @@ class CapabilityClamps implements CapabilityClampSurface {
     CapabilityAxis.biffleBpmMax,
   };
 
+  /// Axes des modes que `includeHand: false` coupe (hand et biffle).
+  static const Set<CapabilityAxis> handAxes = {
+    CapabilityAxis.biffleStreak,
+    CapabilityAxis.biffleBpmMax,
+    CapabilityAxis.handStreak,
+  };
+
+  static const double kOverloadPickTemperature = 0.10;
+
   /// Minimum de deux doubles nullable. `null` est considéré comme « pas
   /// de contrainte » → l'autre l'emporte.
   static double? minNullable(double? a, double? b) {
@@ -124,6 +133,7 @@ class CapabilityClamps implements CapabilityClampSurface {
     required CapabilityProfile? profile,
     required Map<CapabilityAxis, double> ceilings,
     required Random rng,
+    bool includeHand = true,
   }) {
     if (profile == null) return (axis: null, factor: 1.0);
     // On ne connaît pas l'index de session courant ici : on prend le plus
@@ -140,14 +150,18 @@ class CapabilityClamps implements CapabilityClampSurface {
       final st = profile.stateOf(axis);
       if (st.comfort == null) continue; // rien de prouvé → rien à pousser
       if (ceilings.containsKey(axis)) continue; // déjà calé cette séance
+      if (!includeHand && handAxes.contains(axis)) continue;
       final staleness =
           st.lastSeenSession < 0 ? 0 : (pseudoNow - st.lastSeenSession);
       final stalenessNorm = (staleness / 6.0).clamp(0.0, 1.0);
       final sr = st.successRate;
+      // Bruit de Gumbel : tirage ∝ exp(score / τ), un axe proche du meilleur
+      // garde sa chance au lieu d'être exclu par un bruit borné.
+      final gumbel = -log(-log(1 - rng.nextDouble()));
       final score = 0.45 * stalenessNorm +
           0.45 * sr -
           0.10 * (1 - sr) +
-          rng.nextDouble() * 0.05;
+          kOverloadPickTemperature * gumbel;
       if (score > bestScore) {
         bestScore = score;
         best = axis;
