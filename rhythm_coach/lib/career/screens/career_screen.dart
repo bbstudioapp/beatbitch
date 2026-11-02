@@ -62,10 +62,7 @@ class CareerScreen extends StatefulWidget {
 }
 
 class _CareerScreenState extends State<CareerScreen> {
-  // Pas `final` : on réassigne ce Future à chaque retour de séance pour
-  // refléter le nouveau `maxLevel` débloqué. `late final` jetait un
-  // LateInitializationError sur la 2ᵉ assignation, ce qui faisait taire
-  // le reload et le slider restait coincé sur l'ancien plafond.
+  // Pas `final` : réassigné à chaque retour de séance, et `late final` lèverait LateInitializationError.
   late Future<_CareerBundle> _bundleFuture;
   final CareerProgressService _progress = CareerProgressService();
   final StatsService _stats = StatsService();
@@ -81,9 +78,6 @@ class _CareerScreenState extends State<CareerScreen> {
   void initState() {
     super.initState();
     _bundleFuture = _loadBundle();
-    // Hydrate le toggle et le flag tutoriel depuis
-    // SharedPreferences. setState gardé par `mounted` pour ne pas casser si
-    // l'utilisatrice quitte l'écran avant la fin de la lecture.
     _challengeService.isEnabled().then((v) {
       if (mounted) setState(() => _challengesEnabled = v);
     });
@@ -112,29 +106,10 @@ class _CareerScreenState extends State<CareerScreen> {
     final capabilityProfile = results[8] as CapabilityProfile;
     final totalSeconds = results[12] as int;
     final completedSessions = results[3] as int;
-    // Level synthétique dérivé de `completedSessions` (cf.
-    // `CareerDifficultyResolver.synthLevelFor`). Passé au reconcile pour
-    // gater les milestones de mode entier (freestyle level 7, biffleBasic
-    // level 5…) qui ne doivent pas être auto-acquittées sur la base
-    // d'une capacité prouvée si la joueuse n'a pas atteint le palier.
     final synthLevel =
         CareerDifficultyResolver.synthLevelFor(completedSessions);
-    // Réparation à froid : consolide les milestones-parents dont un enfant
-    // déjà complété dépend mais qui sont restées « à faire » (acquittement
-    // par défi sur un unlock provisoire non consolidé — cf.
-    // `MilestoneService.consolidatePrerequisites`). Sans ça, le tutoriel
-    // `intro_basics` est ré-inséré tant qu'il n'est pas consolidé alors que
-    // ses enfants sont faits. Avant le reconcile : back-filler `basics`
-    // permet ensuite à `reconcileFromCapability` d'acquitter correctement.
+    // Avant `reconcileFromCapability`, qui a besoin des parents consolidés.
     await milestoneService.consolidatePrerequisites();
-    // Rattrapage à froid : acquitte les milestones que le profil de
-    // capacités prouve déjà (cas typique : la cascade transitive du défi
-    // a été livrée après que la joueuse l'ait joué — sans rattrapage,
-    // ses unlocks restent figés à leur état pré-cascade et les sessions
-    // suivantes proposent des actions plus shallow que ce qu'elle sait
-    // tenir). Idempotent. En parallèle : sync du palier coach avec le
-    // temps cumulé — les deux opérations sont indépendantes
-    // (MilestoneService vs CoachService).
     await Future.wait([
       milestoneService.reconcileFromCapability(capabilityProfile,
           playerLevel: synthLevel),
@@ -184,15 +159,8 @@ class _CareerScreenState extends State<CareerScreen> {
 
   Future<void> _start(_CareerBundle bundle) async {
     final t = AppLocalizations.of(context);
-    // `level` passé au générateur = synthLevel dérivé des
-    // sessions (sert au titre de session + fallback Custom — le
-    // générateur recalcule la config via `resolveForCareer` à partir
-    // de `sessionsCompleted` + `lengthChoice`).
     final clamped = bundle.synthLevel;
-    // Même fallback que `build` (cf. resolveSessionLengthChoice) — sinon
-    // un choix persisté désormais lock (ex. `longue` choisie sous l'ancienne
-    // gate ≥1 séance OU ≥10 min) lancerait quand même une séance 45 min
-    // alors que le picker affiche courte.
+    // Même fallback que `build` : sinon un palier verrouillé mais persisté serait lancé.
     final persistedChoice = _selectedLengthChoice ?? bundle.lastLengthChoice;
     final lengthChoice = resolveSessionLengthChoice(
       persisted: persistedChoice,
@@ -204,35 +172,17 @@ class _CareerScreenState extends State<CareerScreen> {
       longueUnlocked: isSessionLengthLongueUnlocked(bundle.totalSeconds),
       aleatoireUnlocked: isSessionLengthAleatoireUnlocked(bundle.totalSeconds),
     );
-    // Ne persister que sur action utilisateur explicite (= elle a tap une
-    // carte). Sans ce garde, le fallback à courte écraserait silencieusement
-    // un choix `longue` original quand totalSeconds redescend (reset stats /
-    // debug) — la joueuse perdrait sa préférence pour de bon.
+    // Persister le fallback écraserait pour de bon le choix stocké.
     if (_selectedLengthChoice != null) {
       await _progress.setLastLengthChoice(lengthChoice);
     }
-    // Tirage du palier effectif quand le choix utilisatrice est `aleatoire`
-    // (sinon `effectiveLengthChoice == lengthChoice`, identité). C'est
-    // `effectiveLengthChoice` qui pilote toute la suite (durée, body
-    // milestones, défis…) ; `lengthChoice` n'est conservé que pour la
-    // persistance (la joueuse a choisi « surprise ») et pour décider de
-    // masquer le timer côté SessionScreen.
     final isAleatoire = lengthChoice == SessionLengthChoice.aleatoire;
     final effectiveLengthChoice =
         lengthChoice.resolveAleatoireIfNeeded(Random());
 
-    // La règle `requiresHands` des milestones reste, mais
-    // plus de gate par niveau — le toggle hand respecte simplement le
-    // choix utilisatrice (préférence persistée) sauf override forcé en
-    // aval par une milestone scriptée qui en a besoin.
     final baseIncludeHand = _includeHandOverride ?? bundle.includeHand;
 
     final activeCoach = _resolveCoach(bundle);
-    // À partir du tier 2 (Hélène), on ne démarre pas tant que l'utilisatrice
-    // n'a pas posé un prénom : les coachs supérieurs s'adressent à elle de
-    // manière personnelle, et entendre « salope » sans aucun prénom dilue
-    // la tension dramaturgique recherchée. Lina (tier 1) reste accessible
-    // sans prénom — le bizutage de découverte tolère l'anonymat.
     if (activeCoach.tier >= 2 &&
         (widget.userProfile.prenom == null ||
             widget.userProfile.prenom!.trim().isEmpty)) {
@@ -240,45 +190,17 @@ class _CareerScreenState extends State<CareerScreen> {
       if (!ok || !mounted) return;
     }
     final coachAdvances = coachService.advancesTier(activeCoach);
-    // Compose la bank du coach par-dessus la globale : tirage prioritaire
-    // sur les phrases du coach, fallback transparent sur la PhraseBank
-    // commune pour les cases vides.
     final coachBank = activeCoach.toPhraseBank(
         fallback: bundle.bank, specialization: bundle.specialization);
     _installCoachNameResolver(activeCoach);
     await _applyCoachVoicePreset(activeCoach);
 
-    // La bâclée est toujours accessible — plus de gate
-    // par niveau. Le palier « bachee » du picker active automatiquement
-    // `quickie:true` côté générateur (intensityFloor 0.65 + 6 min).
-    //
-    // Le palier `aleatoire` n'inclut pas `bachee` dans son pool de tirage
-    // (cf. `SessionLengthChoice.aleatoireDrawPool`), donc en mode aléatoire
-    // `isBachee == false` par construction.
     final isBachee = effectiveLengthChoice == SessionLengthChoice.bachee;
     final quickie = isBachee;
     final humiliationScore = await _stats.getHumiliationLevel();
     final obedienceScore = await _stats.getObedienceLevel();
-    // Insère la milestone d'apprentissage en attente pour ce niveau (si
-    // toutes les conditions sont réunies : niveau atteint, requires acquittés,
-    // pas déjà acquittée). Pas en mode bâclée (pédagogie incompatible).
-    //
-    // Deux canaux distincts : la milestone **body** (insérée dans le corps
-    // de séance) et la milestone **final** (qui remplace la phase finish
-    // = boosts + step finisher). Les deux peuvent coexister sur une même
-    // séance — l'utilisatrice apprend une compétence en milieu de séance,
-    // puis une autre en apothéose.
-    //
-    // Le nombre cible de body milestones vient du palier de
-    // durée (cf. `SessionLengthChoice.maxBodyMilestones`). Bâclée = 0 body
-    // (pas de pédagogie sur 6 min), courte = 1, moyenne/longue = 2. La
-    // disponibilité réelle dépend du catalogue pending.
     final bodyCount = effectiveLengthChoice.maxBodyMilestones;
     final anatomy = widget.userProfile.anatomy;
-    // Tête de la file showcase : la prochaine séance honore le dernier
-    // point spé dépensé (cf. `SpecializationService.invest`). Lue ici
-    // pour être passée au tri des candidates et à l'incrémentation
-    // d'aging. Bâclée ne consomme rien (pas de pédagogie).
     final showcaseBranch = isBachee ? null : await _specService.peekShowcase();
     final insertedBodies = bodyCount == 0
         ? const <LevelMilestone>[]
@@ -305,16 +227,7 @@ class _CareerScreenState extends State<CareerScreen> {
           );
     final finalMilestone =
         finalCandidates.isEmpty ? null : finalCandidates.first;
-    // Vieillit les candidates non choisies de cette session — aging du tri
-    // composite, cf. `MilestoneService.allPendingFor`. Pour les bodies, on
-    // ré-évalue `allPendingFor` (avant les picks de `pendingForList`, qui
-    // a sa propre logique d'exclusion mutuelle) et on retire les ids
-    // effectivement insérés. Pas de comptage en bâclée.
     if (!isBachee) {
-      // L'aging ne consomme pas le boost showcase — l'objectif est de
-      // comparer les candidates dans leur tri naturel (sinon une session
-      // sans milestone disponible pour la branche showcase ne ferait
-      // vieillir personne d'autre comme attendu).
       final bodyAll = milestoneService.allPendingFor(
         humiliationScore: humiliationScore,
         obedience: obedienceScore,
@@ -332,71 +245,31 @@ class _CareerScreenState extends State<CareerScreen> {
         await milestoneService.incrementCandidacyAge(notChosen);
       }
     }
-    // Consomme la tête de la file showcase si une milestone effectivement
-    // insérée touche la branche en tête. Si rien ne matche (toutes les
-    // milestones de la branche sont acquises ou bloquées par capability /
-    // anatomy / humil), on garde la dette pour la prochaine séance.
     if (showcaseBranch != null &&
         insertedBodies.any((m) => m.branches.contains(showcaseBranch))) {
       await _specService.consumeShowcase(showcaseBranch);
     }
-    // Force includeHand=true si une milestone pending l'exige (séquence
-    // scriptée comportant du hand/biffle). Sinon respecte la préférence
-    // utilisatrice. Persistance volontairement avec la valeur effective
-    // (post-force) pour que le toggle reste cohérent avec ce qui a joué.
     final includeHand = (insertedBodies.any((m) => m.requiresHands) ||
             (finalMilestone?.requiresHands ?? false))
         ? true
         : baseIncludeHand;
     await _progress.setIncludeHand(includeHand);
-    // Le générateur ne reçoit QUE les unlocks déjà acquis. On ne propage
-    // pas les unlocks de la milestone insérée : sinon le générateur peut
-    // produire un step utilisant le mode débloqué AVANT la milestone
-    // scriptée (ex: un `beg` avant l'intro_beg_libre), ce qui casse la
-    // dramaturgie pédagogique. La milestone elle-même pose ses propres
-    // steps en dur — elle n'a pas besoin de l'unlock côté générateur.
-    // Pour les milestones de **placement final** (intro_final_*), pas
-    // besoin de propager non plus : la séquence remplace `_pickFinal`
-    // entièrement (le générateur ne consulte pas `finalXxx` quand
-    // `finalMilestone != null`).
+    // Acquis seulement : avec ceux de la milestone insérée, le générateur les jouerait avant elle.
     final unlockedKeys = milestoneService.acquiredUnlockKeys();
-    // Gating bouton encore : niveau ≥ 5, ET (milestone unlock + minimum
-    // d'engagement) OU obédiance lifetime ≥ 80 (voie alternative). Évalué
-    // au start — si l'utilisatrice acquiert l'unlock pendant la session,
-    // elle pourra utiliser l'encore à la session suivante. Acceptable, on
-    // ne veut pas non plus brancher l'encore dynamiquement.
     final canEncore = _canEncore(
       level: clamped,
       humiliationScore: humiliationScore,
       obedienceScore: obedienceScore,
     );
-    // Construit N défis pour compléter le total
-    // d'events visé par le palier. Quand le catalogue de milestones est
-    // épuisé (insertedBodies < maxBody), les défis comblent : longue avec
-    // 0 milestone = 4 défis ; moyenne avec 1 milestone = 2 défis. Les
-    // axes déjà couverts (milestones + défis précédents) sont exclus pour
-    // éviter l'empilement (spec § 5.5).
     final challenges = <Challenge>[];
     if (_challengesEnabled) {
       final targetCount =
           effectiveLengthChoice.targetChallengesFor(insertedBodies.length);
       final excludedAxes = <CapabilityAxis>{};
-      // Anti-répétition inter-sessions : exclure d'abord les axes pickés à
-      // la session précédente. Sur un profil jeune (3 axes prouvés) sans
-      // cette exclusion, `pickOverloadAxis` retombe sur les mêmes 3 axes
-      // dans le même ordre 2 séances de suite.
-      // Non bloquant : si la pool restante est trop petite pour atteindre
-      // `targetCount`, on retire ce filtre dans le 2ᵉ essai du pick.
       final lastSessionAxes = await _challengeService.lastSessionAxes();
-      // Premier défi seulement : le tutoriel est forcé sur l'axe hold
-      // throat (cf. _buildTutorialChallenge), on ne le répète pas pour
-      // les défis suivants.
       var isFirst = true;
       for (var i = 0; i < targetCount; i++) {
         final isTuto = isFirst && !_challengeTutorialSeen;
-        // 1er essai : exclusion stricte (axes session courante + signature
-        // visuelle + axes de la session précédente). Pas d'anti-repeat pour
-        // le tuto, qui est de toute façon forcé sur holdThroatStreak.
         final strictExcluded = isTuto
             ? excludedAxes
             : <CapabilityAxis>{...excludedAxes, ...lastSessionAxes};
@@ -408,19 +281,10 @@ class _CareerScreenState extends State<CareerScreen> {
           isTutorial: isTuto,
           maxChallengeDurationSeconds:
               effectiveLengthChoice.maxChallengeDurationSeconds,
-          // Cascade showcase (spec § 5.1) : si la file showcase a une
-          // tête non-encore-consommée par une milestone insérée, le défi
-          // tente de l'honorer en priorité (axe pilotant de la branche).
-          // Appliqué seulement au premier défi pour ne pas saturer.
           showcaseBranch: isFirst ? showcaseBranch : null,
-          // Gating par unlock : les défis « modèle gorge » (apnée /
-          // engagement) exigent des unlocks préalables (cf. spec § bug 5).
           unlocks: unlockedKeys,
           includeHand: includeHand,
         );
-        // 2ᵉ essai : on retombe sur l'ancien tirage (pool restreinte
-        // accepte la répétition inter-sessions plutôt que de générer
-        // moins de défis que prévu).
         if (next == null && !isTuto && lastSessionAxes.isNotEmpty) {
           next = await _challengeService.buildForSession(
             profile: bundle.capabilityProfile,
@@ -438,19 +302,10 @@ class _CareerScreenState extends State<CareerScreen> {
         if (next == null) break;
         challenges.add(next);
         excludedAxes.add(next.axis);
-        // Étend l'exclusion aux autres axes qui produiraient un défi
-        // visuellement identique (même mode/from/to/kind) — sans ça une
-        // joueuse avec plusieurs axes hold throat (holdThroatStreak,
-        // gorgeApneeStreak, gorgeEngagementStreak) verrait deux défis
-        // « hold throat » dont seule la durée diffère.
         excludedAxes
             .addAll(ChallengeService.axesSharingVisualSignature(next.axis));
         isFirst = false;
       }
-      // Persiste les axes pickés pour la session suivante. Tutoriel inclus :
-      // sans ça, si la séance N+1 a aussi un défi, on revoit holdThroatStreak
-      // en 1ᵉʳ pick non-tuto (le tuto est consommé une fois pour toutes via
-      // `markTutorialSeen`).
       unawaited(_challengeService
           .recordSessionChallenges(challenges.map((c) => c.axis)));
     }
@@ -458,13 +313,10 @@ class _CareerScreenState extends State<CareerScreen> {
       level: clamped,
       bank: coachBank,
       lengthChoice: effectiveLengthChoice,
-      // Déclenche resolveForCareer côté générateur (cap /
-      // regen / boosts dérivés des sessions au lieu du level).
       sessionsCompleted: bundle.completedSessions,
       includeHand: includeHand,
       quickie: quickie,
       specialization: activeCoach.effectiveAllocation(bundle.specialization),
-      // Session normale : on démarre sans chauffe (sessionScore = 0).
       humiliationCareer: humiliationScore,
       humiliationSession: 0.0,
       obedience: obedienceScore,
@@ -478,21 +330,12 @@ class _CareerScreenState extends State<CareerScreen> {
         finalMilestone: finalMilestone,
         textResolver: milestoneService.getStepText,
       ),
-      // 2ᵉ enveloppe : profil de capacités persisté. Pas de
-      // `sessionCeilings` ici — la séance démarre, aucun fail n'a encore
-      // figé de plafond.
       capability: CapabilityInputs(profile: bundle.capabilityProfile),
       challenge: ChallengeInputs(challenges: challenges),
       scriptedBreaks: bundle.scriptedBreaks,
     );
 
     var introText = coachBank.pickIntro(Random());
-    // Break scénarisé : si le générateur a imposé une posture de
-    // départ, l'annoncer dans le briefing d'intro. Sinon la joueuse (yeux
-    // fermés, téléphone posé sur le côté) ne saurait jamais s'y mettre — seuls
-    // les *changements* de posture aux breaks étaient vocalisés jusqu'ici. Si
-    // l'intro est vide (coach sans `intros`), la consigne devient le briefing
-    // à elle seule (le panel « Je suis prête » s'affiche pour la poser).
     final initialPose = result.session.initialPose;
     if (initialPose != Posture.free) {
       final postureLine = coachBank.pickPostureChange(initialPose, Random());
@@ -503,12 +346,6 @@ class _CareerScreenState extends State<CareerScreen> {
       }
     }
 
-    // Unlocks provisoires de la session : chaque milestone insérée
-    // débloque visuellement ses compétences pour l'UI (bouton Supplier
-    // surtout) dès le démarrage, sans attendre le markCompleted final.
-    // Le générateur, lui, n'a pas reçu ces unlocks (cf. plus haut), donc
-    // pas de risque d'incohérence. Union des unlocks de toutes les body
-    // (1 ou 2) et de la final milestone.
     milestoneService.setSessionUnlocks(<UnlockKey>{
       for (final m in insertedBodies) ...m.unlocks,
       ...?finalMilestone?.unlocks,
@@ -533,9 +370,6 @@ class _CareerScreenState extends State<CareerScreen> {
           staminaProfile: result.staminaProfile,
           capabilityOverloadAxis: result.overloadAxis,
           capabilityProfile: bundle.capabilityProfile,
-          // Punitions carrière générées par le `SessionController`
-          // ont besoin du même set d'unlocks et du même toggle hand que le
-          // générateur initial pour filtrer leur palette.
           unlockedKeys: unlockedKeys,
           includeHand: includeHand,
           introText: introText,
@@ -573,10 +407,6 @@ class _CareerScreenState extends State<CareerScreen> {
             includeHand,
           ),
           onChallengeOutcome: (ch, _) {
-            // Compteur d'essais par axe — fait monter la cible « franchissements »
-            // (cf. `crossingsTargetForAttempts`) du prochain défi sur le
-            // même axe. Fire-and-forget : la persistance n'a pas besoin
-            // de bloquer la fin du défi.
             unawaited(_challengeService.incrementAttempts(ch.axis));
           },
           anatomy: anatomy,
@@ -589,29 +419,17 @@ class _CareerScreenState extends State<CareerScreen> {
     await _restoreTtsIfBackHere();
     milestoneService.setSessionUnlocks(const {});
 
-    // Pose le flag tutorial_seen après le 1ᵉʳ défi joué
-    // (peu importe l'outcome : succès, fail, ou skip — la joueuse a vu
-    // les boutons et le flow, c'est l'objet de la pédagogie tutoriel).
-    // En multi-défi, seul le 1ᵉʳ peut être tutoriel (cf. boucle ci-dessus).
     if (challenges.isNotEmpty && challenges.first.isTutorial) {
       await _challengeService.markTutorialSeen();
       if (mounted) setState(() => _challengeTutorialSeen = true);
     }
 
-    // De retour de la séance, recharger pour refléter un éventuel
-    // nouveau max débloqué.
     setState(() {
       _bundleFuture = _loadBundle();
       _selectedLengthChoice = null;
     });
   }
 
-  /// Pose un override sur le `TtsService` pour que `{name}` et `{coach}`
-  /// soient résolus avec les pools du coach. On pose le resolver dès que
-  /// le coach a au moins un pool renseigné (nicknames pour `{name}`, ou
-  /// coachNicknames pour `{coach}`) — sinon on laisse le resolver user
-  /// par défaut (qui gère lui aussi `{name}` + strip 1/2 et `{coach}`
-  /// purement effacé).
   void _installCoachNameResolver(Coach coach) {
     if (coach.phrases.nicknames.isEmpty &&
         coach.phrases.coachNicknames.isEmpty) {
@@ -626,11 +444,6 @@ class _CareerScreenState extends State<CareerScreen> {
     widget.tts.setNameResolver(resolver);
   }
 
-  /// Ouvre un dialog modal qui force la saisie d'un prénom. Retourne
-  /// `true` si l'utilisatrice a validé un prénom non vide (alors persisté
-  /// via `UserProfileService.setPrenom`), `false` si elle a annulé. Sert
-  /// de gate avant de démarrer une séance avec un coach tier ≥ 2 — la
-  /// session ne se lance pas tant qu'on n'a pas de prénom à utiliser.
   Future<bool> _promptForPrenom(Coach coach) async {
     final controller = TextEditingController();
     final t = AppLocalizations.of(context);
@@ -695,21 +508,11 @@ class _CareerScreenState extends State<CareerScreen> {
     return false;
   }
 
-  /// Applique le preset vocal du coach (voix + rate + pitch) au moteur TTS.
-  /// No-op si le coach n'a pas de preset déclaré dans son JSON. La sortie
-  /// de session restaure les valeurs par défaut via
-  /// `TtsService.restoreDefaultVoicePreset`.
-  ///
-  /// Sous `takeVoiceLead` : le sélecteur de coach s'ouvre depuis cet écran,
-  /// et le réglage de voix qu'il porte peut avoir laissé une écriture en
-  /// vol quand « Commencer » est tapé deux gestes plus loin. La séance
-  /// prend la main plutôt que d'attendre son tour.
+  /// Sous `takeVoiceLead` : une écriture de voix du sélecteur de coach peut être encore en vol.
   Future<void> _applyCoachVoicePreset(Coach coach) {
     final preset = coach.voicePreset;
     if (preset.isEmpty) {
-      // Pas de preset : on s'assure quand même que les défauts sont en
-      // place — au cas où un coach précédent en aurait posé un et qu'on
-      // soit revenu sur ce coach sans passer par un restoreDefaults.
+      // Un coach précédent a pu laisser son preset en place.
       return widget.tts.takeVoiceLead(widget.tts.restoreDefaultVoicePreset);
     }
     return widget.tts.takeVoiceLead(
@@ -724,30 +527,6 @@ class _CareerScreenState extends State<CareerScreen> {
     );
   }
 
-  /// Action « Supplier » : régénère la suite de la séance à un palier
-  /// supérieur, démarrée par un beg insistant.
-  ///
-  /// On saute deux niveaux pour que l'effet soit clairement perceptible
-  /// (un seul niveau passait souvent inaperçu côté contenu généré). Le
-  /// flag `intense` du générateur supprime aussi le soft intro et applique
-  /// un plancher de difficulté pour que la suite tape immédiatement.
-  ///
-  /// Le Supplier ne bump **plus** le max persistant. La règle de level-up
-  /// reste : terminer une session standard, sans fail, au niveau max.
-  /// Supplier est juste un boost de difficulté en cours de séance.
-  /// Conditions d'apparition du bouton « J'en veux encore » sur l'écran
-  /// de fin de session :
-  /// - **niveau ≥ 5** (cap absolu — pas d'encore aux premiers paliers)
-  /// - ET (a) milestone `intro_encore` acquittée ET (humil ≥ 30 OU obed ≥ 50)
-  ///   pour la voie pédagogique normale,
-  /// - OU (b) `obed ≥ 80` pour la voie alternative — la salope a démontré
-  ///   sa docilité, on lui ouvre l'encore sans milestone.
-  ///
-  /// Évalué au start de session (et au start de la session-encore enchaînée
-  /// pour ré-évaluer après d'éventuels fails). Pas branché dynamiquement à
-  /// l'écran finished — si l'utilisatrice a juste passé le seuil pendant
-  /// la séance, elle l'aura à la suivante. C'est cohérent avec le reste du
-  /// gating (humil et obed sont des thermomètres lents).
   bool _canEncore({
     required int level,
     required double humiliationScore,
@@ -767,9 +546,6 @@ class _CareerScreenState extends State<CareerScreen> {
     int currentLevel,
   ) async {
     final t = AppLocalizations.of(context);
-    // « Utilise-moi » : beg d'engagement fixe (« supplie-moi de t'utiliser… »),
-    // durée ≈ temps d'énoncé + 1 s — à peine le temps de le dire avant que
-    // l'escalade non-stop démarre. Estimée depuis le nombre de mots (TTS lent).
     final begPhrase = t.careerUseMeBegPhrase;
     final begWordCount =
         begPhrase.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).length;
@@ -777,23 +553,14 @@ class _CareerScreenState extends State<CareerScreen> {
     final genDuration = ctrl.upgradeRegenDuration(begDuration);
     if (genDuration < 30) return;
 
-    // Plus de saut de niveau : la difficulté supplémentaire passe par
-    // `intense: true` (boost comforts + intensityFloor + BPM cap finish +
-    // bump tier des phrases) — cf. `SessionConfig.intense` et
-    // `CapabilityClamps.capabilityCapFor`.
     final newLevel = currentLevel;
     final activeCoach = _resolveCoach(bundle);
     final coachBank = activeCoach.toPhraseBank(
         fallback: bundle.bank, specialization: bundle.specialization);
 
     final humiliationCareer = await _stats.getHumiliationLevel();
-    // Pour Supplier on utilise l'obédiance courante du contrôleur (live),
-    // pas la valeur persistée — la séance est en cours, le score a déjà
-    // été pénalisé par d'éventuels fails de cette session.
+    // Valeurs live : les persistées ignorent la séance en cours.
     final obedienceScore = ctrl.obedience.score;
-    // sessionScore live : la séance est en cours, on transmet la chauffe
-    // déjà accumulée pour que la régénération reflète la difficulté
-    // actuelle, pas un démarrage à froid.
     final humiliationSession = ctrl.humiliation.sessionScore;
     final newGen = CareerSessionGenerator().generate(
       durationSeconds: genDuration,
@@ -812,10 +579,6 @@ class _CareerScreenState extends State<CareerScreen> {
       sessionName: t.careerSessionName(newLevel),
       sessionNameQuickie: t.careerSessionNameQuickie(newLevel),
       anatomy: widget.userProfile.anatomy,
-      // 2ᵉ enveloppe : profil persisté + plafonds figés sur les fails déjà
-      // subis cette séance (live, comme l'obédiance ci-dessus) → la régen
-      // « niveau supérieur » respecte quand même ce que la joueuse vient
-      // de prouver ne pas tenir.
       capability: CapabilityInputs(
         profile: bundle.capabilityProfile,
         sessionCeilings: ctrl.capabilitySessionCeilings,
@@ -837,9 +600,6 @@ class _CareerScreenState extends State<CareerScreen> {
     );
   }
 
-  /// Un FAIL met fin à « Utilise-moi » : régénère une séance normale pour le
-  /// temps qui reste (l'ancienne suite a été coupée par l'upgrade). `null` si
-  /// le reste est trop court pour une séance.
   Future<Session?> _handleUseMeEnded(
     SessionController ctrl,
     _CareerBundle bundle,
@@ -876,25 +636,16 @@ class _CareerScreenState extends State<CareerScreen> {
         .session;
   }
 
-  /// Retry milestone : appelé par `SessionController.triggerFail` quand
-  /// l'utilisatrice rate dans la fenêtre milestone et qu'un retry est
-  /// encore disponible (cumul persistant `count < milestone.maxRetry`).
-  /// Régénère une suite qui réinsère la milestone tout de suite, avec
-  /// les unlocks acquis seulement (plan pessimiste, pas optimiste).
-  /// Retourne `true` si le retry a été pris en charge.
   Future<bool> _handleMilestoneRetry(
     SessionController ctrl,
     _CareerBundle bundle,
     int level,
   ) async {
     final t = AppLocalizations.of(context);
-    // Cible la milestone effectivement ratée : sur les séances ≥ 18 min
-    // avec 2 body, le fail peut tomber dans l'une OU l'autre fenêtre.
     final milestoneId = ctrl.currentMilestoneIdInWindow;
     if (milestoneId == null) return false;
     final milestone = milestoneService.findById(milestoneId);
     if (milestone == null) return false;
-    // Pas de retry V1 pour le final (apothéose = on rate la séance).
     if (milestone.placement != MilestonePlacement.body) return false;
     final used = milestoneService.getRetryCount(milestoneId);
     if (used >= milestone.maxRetry) return false;
@@ -910,12 +661,7 @@ class _CareerScreenState extends State<CareerScreen> {
     final coachBank = activeCoach.toPhraseBank(
         fallback: bundle.bank, specialization: bundle.specialization);
     final humiliationCareer = await _stats.getHumiliationLevel();
-    // Retry milestone : utilise l'obédiance live (un fail vient de la faire
-    // descendre, le générateur doit en tenir compte pour adapter le ton).
     final obedienceScore = ctrl.obedience.score;
-    // sessionScore live : un fail vient de la faire baisser. Le retry
-    // doit refléter cet état (cap effectif descendu) sans pour autant
-    // rebaser à zéro la chauffe accumulée avant l'échec.
     final humiliationSession = ctrl.humiliation.sessionScore;
 
     final newGen = CareerSessionGenerator().generate(
@@ -929,26 +675,15 @@ class _CareerScreenState extends State<CareerScreen> {
       humiliationCareer: humiliationCareer,
       humiliationSession: humiliationSession,
       obedience: obedienceScore,
-      // Plan pessimiste : pour le retry, on ne suppose plus que la
-      // milestone est acquittée — son unlock n'est pas dans le set, le
-      // reste de la session ne réutilise donc pas la compétence ratée.
       unlockedKeys: milestoneService.acquiredUnlockKeys(),
       coachModeWeights: activeCoach.modeWeights,
       sessionName: t.careerSessionName(level),
       sessionNameQuickie: t.careerSessionNameQuickie(level),
       anatomy: widget.userProfile.anatomy,
-      // Retry V1 : on régénère avec une seule body (la milestone ratée).
-      // Si la séance d'origine en avait deux, l'autre est perdue sur le
-      // retry — V2 pourrait préserver l'autre si elle n'a pas encore été
-      // jouée, mais ça complexifie la dramaturgie.
       milestones: MilestonePlan(
         bodies: [milestone],
         textResolver: milestoneService.getStepText,
       ),
-      // 2ᵉ enveloppe : profil persisté + plafonds figés par le fail qui
-      // vient de déclencher ce retry (figés par `triggerFail` AVANT le
-      // callback, cf. SessionController) → le retry ne re-pousse pas
-      // l'axe qui a craqué.
       capability: CapabilityInputs(
         profile: bundle.capabilityProfile,
         sessionCeilings: ctrl.capabilitySessionCeilings,
@@ -975,8 +710,6 @@ class _CareerScreenState extends State<CareerScreen> {
     return true;
   }
 
-  /// Sous 30 s d'effort restant avant la phase de fin, la suite n'aurait pas
-  /// assez de matière pour être cohérente : la timeline en cours est gardée.
   Future<void> _handlePostChallengeRegen(
     SessionController ctrl,
     _CareerBundle bundle,
@@ -991,14 +724,8 @@ class _CareerScreenState extends State<CareerScreen> {
     final coachBank = activeCoach.toPhraseBank(
         fallback: bundle.bank, specialization: bundle.specialization);
     final humiliationCareer = await _stats.getHumiliationLevel();
-    // Live (post-défi) : la chauffe accumulée pendant le défi est sur le
-    // sessionScore du contrôleur ; l'obédiance a pu monter via les bumps
-    // d'outcome (`_applyChallengeOutcome` ne tourne qu'à `_finish`, donc
-    // ici on a la valeur d'avant les bumps — acceptable, la chauffe
-    // sessionScore reste la source principale de difficulté intra-séance).
     final humiliationSession = ctrl.humiliation.sessionScore;
     final obedienceScore = ctrl.obedience.score;
-    // Nouveau set d'unlocks (élargi par `_finalizeChallengeAcquittals`).
     final newUnlocks = milestoneService.acquiredUnlockKeys();
 
     final newGen = CareerSessionGenerator().generate(
@@ -1050,10 +777,7 @@ class _CareerScreenState extends State<CareerScreen> {
     final previousSessionCeilings =
         previousController.capabilitySessionCeilings;
 
-    // Détache l'ancien controller des services audio partagés AVANT que
-    // pushReplacement ne déclenche son dispose() — sinon un `tts.stop()` /
-    // `beep.stop()` fire-and-forget couperait la première phrase et le
-    // premier loop de la nouvelle session.
+    // Avant `pushReplacement` : son `dispose()` couperait l'audio de la nouvelle séance.
     await previousController.detachAudio();
 
     await _stats.recordEncoreAsked();
@@ -1068,19 +792,8 @@ class _CareerScreenState extends State<CareerScreen> {
     final encoreOpening = coachBank.pickEncore(Random()) ??
         CoachPhrasesService.instance.current.encoreFallback;
 
-    // Lecture post-_finish du contrôleur précédent : le delta career a
-    // déjà été persisté. La sessionScore conservée (`previousSessionHumiliation`)
-    // est passée séparément pour démarrer la session-encore avec la
-    // chauffe d'avant.
     final humiliationCareer = await _stats.getHumiliationLevel();
-    // Encore = nouvelle session : on relit l'obédiance persistée. La
-    // session précédente a été persistée par `_finish` du contrôleur
-    // précédent, donc cette lecture reflète bien la fin de la session
-    // d'avant.
     final obedienceScore = await _stats.getObedienceLevel();
-    // On ré-évalue le gating encore pour la chaîne suivante : un fail
-    // pendant cet encore peut faire descendre l'obédiance assez bas pour
-    // refermer le bouton.
     final canChainEncore = _canEncore(
       level: level,
       humiliationScore: humiliationCareer,
@@ -1094,12 +807,6 @@ class _CareerScreenState extends State<CareerScreen> {
       encoreChainIndex: encoreChainIndex,
       openingPhrase: encoreOpening,
       quickie: quickie,
-      // Le bouton « J'en veux encore » est une escalade explicite : on
-      // bascule la séance suivante en mode `intense` — plancher de
-      // difficulté solide, comforts boostés (cf. `CapabilityClamps`),
-      // first step direct sur `to: full` (borné milestone), BPM cap
-      // finish relevé, tier des phrases bumpé. L'`encoreChainIndex`
-      // continue de scaler en plus (boosts, BPM, durée finale, plancher).
       intense: true,
       specialization: activeCoach.effectiveAllocation(bundle.specialization),
       humiliationCareer: humiliationCareer,
@@ -1110,11 +817,6 @@ class _CareerScreenState extends State<CareerScreen> {
       sessionName: t.careerSessionName(level),
       sessionNameQuickie: t.careerSessionNameQuickie(level),
       anatomy: widget.userProfile.anatomy,
-      // 2ᵉ enveloppe : profil persisté + plafonds figés par les fails de la
-      // séance qu'on prolonge (l'encore est une continuation — comme on lui
-      // repasse la chauffe `seedHumiliationSession`, on lui repasse les
-      // plafonds de capacité). Le nouveau contrôleur repart sinon sur un
-      // tracker vide.
       capability: CapabilityInputs(
         profile: bundle.capabilityProfile,
         sessionCeilings: previousSessionCeilings,
@@ -1236,11 +938,6 @@ class _CareerScreenState extends State<CareerScreen> {
             );
           }
           final bundle = snapshot.data!;
-          // Difficulté + titre dérivent exclusivement de
-          // `sessionsCompleted` + `lengthChoice` via le resolver.
-          // Gating retabli post-playtest (cf. premier retour test 0.6 —
-          // une débutante se retrouvait sur 25-45 min ou bâclée intense
-          // sans repère). Constantes définies plus bas.
           final isBacheeUnlocked =
               isSessionLengthBacheeUnlocked(bundle.totalSeconds);
           final isMoyenneUnlocked = isSessionLengthMoyenneUnlocked(
@@ -1253,12 +950,6 @@ class _CareerScreenState extends State<CareerScreen> {
               isSessionLengthAleatoireUnlocked(bundle.totalSeconds);
           final persistedChoice =
               _selectedLengthChoice ?? bundle.lastLengthChoice;
-          // Fallback sur courte si la choice persistée n'est plus
-          // sélectionnable (ex. joueuse reset stats → bachee redevient
-          // lockée alors qu'elle l'avait sélectionnée auparavant).
-          // Délégué à `resolveSessionLengthChoice` pour que `_start` y
-          // passe aussi (sinon la chaîne `_start → générateur` lit la
-          // valeur brute et peut lancer une séance que le picker cache).
           final lengthChoice = resolveSessionLengthChoice(
             persisted: persistedChoice,
             bacheeUnlocked: isBacheeUnlocked,
@@ -1266,11 +957,7 @@ class _CareerScreenState extends State<CareerScreen> {
             longueUnlocked: isLongueUnlocked,
             aleatoireUnlocked: isAleatoireUnlocked,
           );
-          // `aleatoire` est un méta-choix : son `durationSeconds = 0` casse
-          // `resolveForCareer` (palier sans correspondance) et le label de
-          // durée. Pour le rendu du picker on retombe sur le palier de tirage
-          // moyen (la moyenne) — ça donne une difficulté affichée
-          // représentative ; la valeur effective sera tirée dans `_start`.
+          // `aleatoire` a `durationSeconds == 0`, inexploitable pour la difficulté et le label.
           final lengthForDisplay = lengthChoice == SessionLengthChoice.aleatoire
               ? SessionLengthChoice.moyenne
               : lengthChoice;
@@ -1282,12 +969,6 @@ class _CareerScreenState extends State<CareerScreen> {
                   SessionLengthChoice.aleatoire
               ? lengthChoice.localizedDuration(context)
               : formatDurationCompact(context, lengthChoice.durationSeconds);
-          // Un défi ne prend rien à la séance, il s'y ajoute : la durée du
-          // palier est celle du contenu, pas celle de la montre. Tous les
-          // paliers reçoivent au moins un défi quand le toggle est actif
-          // (`targetChallengesFor`), donc la mention vaut pour tous.
-          // Les pauses aussi : la première tombe à 7 min au plus tôt, la
-          // séance bâclée (6 min) n'en a jamais.
           final hasPauses =
               lengthChoice.hasPauses(scriptedBreaks: bundle.scriptedBreaks);
           final durationLabel = _challengesEnabled
@@ -1346,8 +1027,6 @@ class _CareerScreenState extends State<CareerScreen> {
                   onSwitchToPrincipal: principal == null
                       ? null
                       : () async {
-                          // Passe par `evaluate` pour respecter
-                          // `lockedTier` et `minPlayerSeconds`.
                           final status = coachService.evaluate(
                             principal,
                             playerTotalSeconds: await _stats.getTotalSeconds(),
@@ -1401,19 +1080,12 @@ class _CareerScreenState extends State<CareerScreen> {
                 durationLabel: durationLabel,
               ),
               const SizedBox(height: 12),
-              // Barre de temps cumulé segmentée par tier
-              // coach. Remplace progressivement la valorisation par level
-              // au profit de l'investissement (= temps + sessions).
               _InvestmentBar(
                 totalSeconds: bundle.totalSeconds,
                 sessionsCompleted: bundle.completedSessions,
                 coaches: coachService.coaches,
               ),
               const SizedBox(height: 24),
-              // Switch « Défis intra-séance ». Visible dès la
-              // première séance — l'utilisatrice doit pouvoir l'activer si
-              // elle veut accélérer sa progression. Le tutoriel scripté
-              // garantit la pédagogie au 1ᵉʳ défi.
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: Text(
@@ -1547,46 +1219,16 @@ class _SectionLabel extends StatelessWidget {
   }
 }
 
-/// Picker de durée de séance — 5 paliers (bâclée/courte/moyenne/longue/
-/// aléatoire).
-///
-/// Les paliers sont gatés par investissement (totalSeconds + sessions),
-/// et les paliers non débloqués sont **cachés** plutôt que grisés
-/// (révélation progressive par surprise, pas de carrot dangling). Les
-/// 4 flags `is*Unlocked` sont donc load-bearing — ne pas les supposer
-/// constants.
-///
-/// Seuils de déverrouillage des paliers :
-/// - Bâclée : 30 min de jeu cumulé (intense dès le départ → on attend
-///   un peu d'acclimatation). Pas de bypass session : l'asymétrie avec
-///   Moyenne est intentionnelle — Bâclée est un format « pression
-///   maximale immédiate » qui demande un repère d'endurance, pas juste
-///   une preuve de format tenu.
-/// - Moyenne : 10 min de jeu OU 1 séance complétée (on évite qu'une
-///   débutante se lance sur 25 min avant d'avoir testé une courte).
-/// - Longue : 1 h de jeu cumulé (≈ avoir tenu au moins une Moyenne
-///   entière ou plusieurs Courtes ; pas de bypass session pour éviter
-///   qu'une Bâclée de 6 min ne déverrouille un format 45 min).
-/// - Aléatoire : 3 h de jeu cumulé. Le palier tire au sort la durée
-///   effective parmi courte/moyenne/longue à chaque démarrage (timer
-///   masqué pendant la séance). On veut que la joueuse ait *vécu* les
-///   trois formats au moins une fois statistiquement — pas juste les
-///   avoir débloqués sur le papier — avant de pouvoir tomber sur 45 min
-///   surprise.
 const int kSessionLengthBacheeUnlockTotalSeconds = 1800;
 const int kSessionLengthMoyenneUnlockTotalSeconds = 600;
 const int kSessionLengthLongueUnlockTotalSeconds = 3600;
 const int kSessionLengthAleatoireUnlockTotalSeconds = 10800;
 
-/// Vrai si la palier « Bâclée » est sélectionnable pour la joueuse.
 @visibleForTesting
 bool isSessionLengthBacheeUnlocked(int totalSeconds) {
   return totalSeconds >= kSessionLengthBacheeUnlockTotalSeconds;
 }
 
-/// Vrai si le palier « Moyenne » (25 min) est sélectionnable. Le « OU »
-/// est volontaire : une joueuse qui a complété une séance courte a prouvé
-/// qu'elle tenait le format, peu importe le wallclock cumulé.
 @visibleForTesting
 bool isSessionLengthMoyenneUnlocked({
   required int totalSeconds,
@@ -1596,31 +1238,17 @@ bool isSessionLengthMoyenneUnlocked({
       totalSeconds >= kSessionLengthMoyenneUnlockTotalSeconds;
 }
 
-/// Vrai si le palier « Longue » (45 min) est sélectionnable. Pas de
-/// bypass par séance complétée : une Bâclée de 6 min ne suffit pas à
-/// faire signer pour 45 min — il faut avoir tenu un volume comparable
-/// (≈ une Moyenne entière ou plusieurs Courtes).
 @visibleForTesting
 bool isSessionLengthLongueUnlocked(int totalSeconds) {
   return totalSeconds >= kSessionLengthLongueUnlockTotalSeconds;
 }
 
-/// Vrai si le palier « Aléatoire » est sélectionnable. Cf. le bloc de
-/// commentaire au-dessus pour le pourquoi du seuil (3 h cumulées).
 @visibleForTesting
 bool isSessionLengthAleatoireUnlocked(int totalSeconds) {
   return totalSeconds >= kSessionLengthAleatoireUnlockTotalSeconds;
 }
 
-/// Résout le choix de durée effectif en clamp ant à `courte` quand le
-/// palier persisté n'est plus déverrouillé. Helper partagé entre `build`
-/// (pour le rendu du picker) et `_start` (pour la génération + persistance),
-/// sinon `_start` lit `bundle.lastLengthChoice` brut et peut lancer une
-/// séance à une durée que le picker cache (bug détecté en review).
-///
-/// Switch **exhaustif** sur tous les cas de `SessionLengthChoice` — pas
-/// de `_` catch-all : ajouter une 5ᵉ valeur d'enum déclenche une erreur
-/// de compilation explicite et force le maintenant à choisir.
+/// Switch exhaustif sans `_` : une nouvelle valeur d'enum doit casser la compilation.
 @visibleForTesting
 SessionLengthChoice resolveSessionLengthChoice({
   required SessionLengthChoice persisted,
@@ -1676,16 +1304,8 @@ class _DurationPicker extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Révélation progressive : on cache purement et simplement les paliers
-    // pas encore déverrouillés. Pas d'annonce du seuil — la joueuse les
-    // découvre au moment où ils apparaissent (effet de surprise plutôt
-    // que carrot dangling).
     final visible =
         SessionLengthChoice.values.where(_isUnlocked).toList(growable: false);
-    // Defensive : `value` doit toujours être visible pour qu'une carte soit
-    // highlighted. Le caller doit clamp via `resolveSessionLengthChoice`
-    // avant de passer la valeur — sans ce clamp, le Row rend 0 carte
-    // sélectionnée silencieusement (pas de crash, pas de visuel).
     assert(
         visible.contains(value),
         '_DurationPicker.value ($value) doit être dans visible ($visible) — '
@@ -1818,15 +1438,6 @@ class _LevelTitleCard extends StatelessWidget {
   }
 }
 
-/// Barre de temps cumulé segmentée par tiers coach. Affiche :
-/// - le temps total joué (« 10 h 23 min »)
-/// - les sessions complétées (« 23 séances »)
-/// - une barre horizontale avec marqueurs pour chaque seuil tier coach
-///   (Lina à 0, Hélène à 1 h, Jade à 3 h, etc.) et un curseur sur la
-///   position actuelle
-/// - une ligne de teaser sur le prochain coach à débloquer
-///   (« Prochain coach : Morgan (1 h 47 min) ») ou un message si tous
-///   sont débloqués
 class _InvestmentBar extends StatelessWidget {
   final int totalSeconds;
   final int sessionsCompleted;
@@ -1842,13 +1453,10 @@ class _InvestmentBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = AppLocalizations.of(context);
 
-    // Principal coachs triés par seuil, ie. les jalons de la barre.
     final principals = [...coaches.where((c) => c.isPrincipal)]..sort((a, b) =>
         a.requirements.minPlayerSeconds
             .compareTo(b.requirements.minPlayerSeconds));
 
-    // Prochain coach non encore débloqué = premier dont le seuil est
-    // strictement supérieur à totalSeconds.
     Coach? nextCoach;
     for (final c in principals) {
       if (c.requirements.minPlayerSeconds > totalSeconds) {
@@ -1857,11 +1465,6 @@ class _InvestmentBar extends StatelessWidget {
       }
     }
 
-    // Révélation progressive : la barre s'ancre sur le **prochain** coach
-    // à débloquer (= tier+1). On ne montre pas la progression vers les
-    // paliers supérieurs encore inconnus (Nyx à 25 h démoralise une
-    // débutante à 0 s). Une fois tous débloqués (`nextCoach == null`), on
-    // ancre sur le dernier palier pour matérialiser la complétion totale.
     final visiblePrincipals = nextCoach == null
         ? principals
         : principals
@@ -1924,7 +1527,6 @@ class _InvestmentBar extends StatelessWidget {
                 child: Stack(
                   alignment: Alignment.centerLeft,
                   children: [
-                    // Track de fond
                     Container(
                       height: 6,
                       decoration: BoxDecoration(
@@ -1932,7 +1534,6 @@ class _InvestmentBar extends StatelessWidget {
                         borderRadius: BorderRadius.circular(3),
                       ),
                     ),
-                    // Progression
                     FractionallySizedBox(
                       widthFactor: progress.clamp(0.0, 1.0),
                       child: Container(
@@ -1943,9 +1544,6 @@ class _InvestmentBar extends StatelessWidget {
                         ),
                       ),
                     ),
-                    // Marqueurs tiers (jalons) — bornés à `visiblePrincipals`
-                    // pour rester cohérent avec l'ancrage de la barre sur
-                    // le prochain coach.
                     for (final c in visiblePrincipals)
                       _TierMarker(
                         leftPx: barMaxSeconds == 0
@@ -2091,44 +1689,23 @@ class _CareerBundle {
   final bool includeHand;
   final SpecializationAllocation specialization;
 
-  /// Niveau synthétique dérivé de `completedSessions` via
-  /// `CareerDifficultyResolver.resolveForCareer`. Remplace le `maxLevel`
-  /// retiré : sert au titre level affiché et aux call sites internes
-  /// qui consomment encore un `level` int (filtre milestone `minLevel`,
-  /// nom de session…).
   final int synthLevel;
 
-  /// Humiliation lifetime persistée (`StatsService.getHumiliationLevel`).
-  /// Sert au filtre de candidature des milestones (`pendingFor`) au build
-  /// de l'écran et au _start.
   final double humiliationScore;
 
-  /// Obédiance lifetime persistée — module la tolérance d'humil pour le
-  /// filtre milestone (`humilTolerance = 1 + obedience/50`).
   final double obedienceScore;
 
   final CapabilityProfile capabilityProfile;
 
   final bool challengesEnabled;
 
-  /// Flag posé après le 1ᵉʳ défi terminé. Quand `false`, le défi suivant
-  /// est forcé en tutoriel scripté (hold throat 5 s, axe robuste).
   final bool challengeTutorialSeen;
 
-  /// Dernier palier de durée choisi. Défaut `courte` quand
-  /// rien n'est encore persisté.
   final SessionLengthChoice lastLengthChoice;
 
-  /// Temps total cumulé (en secondes) persisté dans le `StatsService`.
-  /// Sert au déblocage des coachs par investissement.
   final int totalSeconds;
 
-  /// Préférence utilisateur `pref.scripted_breaks`, on par défaut.
-  /// Quand `true`, les postures imposées + breaks scénarisés sont activés.
-  /// Passé à `generate(scriptedBreaks:)` sur les deux entrées qui construisent
-  /// un contrôleur frais (`_start`, `_handleEncore`) — pas aux régens
-  /// mi-séance, qui swappent `_session` en vol et repartent sans break (cf.
-  /// reset d'état dans `requestUpgrade`).
+  /// Pas pour les régens mi-séance : elles remplacent `_session` en vol, sans break.
   final bool scriptedBreaks;
 
   const _CareerBundle({
