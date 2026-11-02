@@ -14,6 +14,9 @@ import 'package:beat_bitch/career/models/level_milestone.dart';
 import 'package:beat_bitch/models/session.dart';
 import 'package:beat_bitch/career/services/career_difficulty_resolver.dart';
 import 'package:beat_bitch/career/services/challenge_service.dart';
+import 'package:beat_bitch/career/services/challenges/challenge_segment_builder.dart';
+import 'package:beat_bitch/controllers/session_controller.dart'
+    show challengeReachedValue;
 import 'package:beat_bitch/career/services/generation/career_session_generator.dart';
 import 'package:beat_bitch/career/services/milestone_loader.dart';
 import 'package:beat_bitch/career/services/phrase_bank_loader.dart';
@@ -22,6 +25,7 @@ import 'package:beat_bitch/main.dart' show milestoneService;
 import 'package:beat_bitch/services/capability_service.dart';
 import 'package:beat_bitch/services/capability_tracker.dart';
 import 'package:beat_bitch/services/diagnostic_import_service.dart';
+import 'package:beat_bitch/services/proven_depth_reconciliation.dart';
 import 'package:beat_bitch/services/saliva_engine.dart';
 
 const envProfil = 'BB_PROFIL_JOUEUSE';
@@ -66,10 +70,17 @@ String _stepLabel(SessionStep? s, SessionMode def) {
 }
 
 class Rejeu {
-  Rejeu(this.session, this.profile, {this.failAt = const {}});
+  Rejeu(this.session, this.profile,
+      {this.failAt = const {},
+      this.defiFails = const {},
+      this.unlocks = const {}});
 
   final Session session;
   final CapabilityProfile profile;
+
+  /// Index (dans `session.challenges`) des défis ratés.
+  final Set<int> defiFails;
+  final Set<UnlockKey> unlocks;
 
   /// Secondes d'effort (index dans la liste des secondes où une config non
   /// `breath` tourne) auxquelles la joueuse tape out.
@@ -97,6 +108,10 @@ class Rejeu {
     var swallow = SwallowMode.allowed;
     SessionStep? cur;
     var effort = 0;
+    final defiAt = <int, int>{
+      for (var i = 0; i < session.challengeTriggerTimes.length; i++)
+        session.challengeTriggerTimes[i] + kChallengeBreathDurationSeconds: i,
+    };
     for (var t = 0; t <= total; t++) {
       for (final step in byTime[t] ?? const <SessionStep>[]) {
         final sw = step.swallowMode;
@@ -104,6 +119,11 @@ class Rejeu {
         if (step.isTextOnly) continue;
         _apply(step);
         cur = step;
+      }
+      final d = defiAt[t];
+      if (d != null && d < session.challenges.length) {
+        _defi(session.challenges[d], failed: defiFails.contains(d), t: t);
+        if (cur != null) _apply(cur);
       }
       final mode = cur == null ? null : (cur.mode ?? session.defaultMode);
       if (mode == SessionMode.rhythm && cur!.to != null) {
@@ -130,6 +150,31 @@ class Rejeu {
       }
     }
     return tracker.finalizeReport();
+  }
+
+  /// Horloge gelée pendant un défi (`_accrueHoldSecond` ne tourne pas) :
+  /// segments appliqués sans tick, puis `onFail` (`_failChallengeLive`) ou
+  /// crédit de la valeur prouvée (`recordChallengeReached`).
+  void _defi(Challenge ch, {required bool failed, required int t}) {
+    final b = builderForAxis(ch.axis)
+      ..start(challenge: ch, profile: profile, unlocks: unlocks, rng: Random(t));
+    SessionStep? last;
+    for (var seg = b.next(); seg != null; seg = b.next()) {
+      _apply(seg);
+      last = seg;
+    }
+    if (failed) {
+      tracker.onFail();
+      final fc = tracker.finalizeReport().failCeilings;
+      echecs.add((
+        where: 'DEFI ${ch.axis.storageKey} '
+            '${_stepLabel(last, session.defaultMode)}@t$t',
+        accused: CapabilityRegulator.failAccused(fc.last, profile),
+      ));
+    } else {
+      tracker.recordChallengeReached(
+          ch.axis, challengeReachedValue(ch, extensionsCount: 0));
+    }
   }
 
   void _apply(SessionStep step) {
@@ -180,7 +225,11 @@ class Banc {
     this.rattrapage = false,
     this.failChance = 0,
     this.quickieChance = 0,
-  });
+    double? defiFailChance,
+  }) : defiFailChance = defiFailChance ?? failChance;
+
+  /// Probabilité qu'un défi joué soit raté.
+  final double defiFailChance;
 
   final int seedBase;
   final SessionLengthChoice length;
@@ -198,6 +247,7 @@ class Banc {
   late int careerSessions;
   late int statsSessions;
   late Random rng;
+  Map<String, dynamic>? rattrapageRapport;
   final journal = <Seance>[];
 
   Future<void> monter() async {
@@ -207,12 +257,8 @@ class Banc {
     final payload = _payload();
     await DiagnosticImportService(prefs).apply(payload);
     if (rattrapage) {
-      final best = prefs.getDouble('cap.rhythm.depth_max.best') ?? 0;
-      final holdFull = prefs.getInt('stats.hold_full_seconds') ?? 0;
-      if (best >= Position.full.index && holdFull >= 600) {
-        await prefs.setDouble(
-            'cap.rhythm.depth_max.comfort', Position.full.index.toDouble());
-      }
+      rattrapageRapport =
+          (await ProvenDepthReconciliation.applyTo(prefs))?.toJson();
     }
     careerSessions = prefs.getInt('career.completed_sessions') ?? 0;
     statsSessions = prefs.getInt('stats.sessions_completed') ?? 0;
@@ -265,6 +311,10 @@ class Banc {
           );
     final finalMilestone = finals.isEmpty ? null : finals.first;
 
+    final includeHand = (bodies.any((m) => m.requiresHands) ||
+            (finalMilestone?.requiresHands ?? false))
+        ? true
+        : (prefs.getBool('career.include_hand') ?? true);
     final challenges = <Challenge>[];
     if (withChallenges && !quickie) {
       final cs = ChallengeService();
@@ -279,6 +329,7 @@ class Banc {
           isTutorial: false,
           maxChallengeDurationSeconds: len.maxChallengeDurationSeconds,
           unlocks: unlocked,
+          includeHand: includeHand,
         );
         if (next == null) break;
         challenges.add(next);
@@ -295,10 +346,7 @@ class Banc {
       bank: coach.toPhraseBank(fallback: bank, specialization: spec),
       lengthChoice: len,
       sessionsCompleted: careerSessions,
-      includeHand: (bodies.any((m) => m.requiresHands) ||
-              (finalMilestone?.requiresHands ?? false))
-          ? true
-          : (prefs.getBool('career.include_hand') ?? true),
+      includeHand: includeHand,
       quickie: quickie,
       specialization: coach.effectiveAllocation(spec),
       humiliationCareer: humil,
@@ -321,7 +369,12 @@ class Banc {
     if (rng.nextDouble() < failChance) {
       failAt.add(rng.nextInt(max(1, probe.effortSeconds)));
     }
-    final rejeu = Rejeu(session, profile, failAt: failAt);
+    final defiFails = <int>{
+      for (var d = 0; d < session.challenges.length; d++)
+        if (rng.nextDouble() < defiFailChance) d,
+    };
+    final rejeu = Rejeu(session, profile,
+        failAt: failAt, defiFails: defiFails, unlocks: unlocked);
     final report = rejeu.run();
 
     statsSessions += 1;
@@ -357,7 +410,7 @@ class Banc {
         ...bodies.map((m) => m.id),
         if (finalMilestone != null) 'F:${finalMilestone.id}',
       ],
-      challenges: challenges.map((c) => c.axis.storageKey).toList(),
+      challenges: session.challenges.map((c) => c.axis.storageKey).toList(),
       echecs: rejeu.echecs,
       reached: report.reached,
       before: {for (final a in CapabilityAxis.values) a: profile.stateOf(a)},
@@ -446,10 +499,13 @@ void main() {
         quickieChance: quick,
         rattrapage: rattrapage,
         withChallenges: defis,
+        defiFailChance:
+            double.tryParse(Platform.environment['BB_DEFI_FAIL'] ?? ''),
       );
       await banc.monter();
       out('=== echecs fail=$fail quick=$quick rattrapage=$rattrapage '
           'defis=$defis graine $seed');
+      if (rattrapage) out('rattrapage: ${banc.rattrapageRapport}');
       for (var i = 1; i <= n; i++) {
         out(ligne(await banc.jouer(i), CapabilityAxis.values));
       }
@@ -457,8 +513,11 @@ void main() {
   }, skip: skip == false && mode == 'echecs' ? false : 'BB_BANC=$mode');
 
   test('surcharge : tirage de l\'axe surchargé sur son profil', () async {
-    final banc = Banc(seedBase: 0);
+    final banc = Banc(
+        seedBase: 0,
+        rattrapage: Platform.environment['BB_RATTRAPAGE'] == '1');
     await banc.monter();
+    final prefs = await SharedPreferences.getInstance();
     final profile = await CapabilityService().snapshotProfile();
     final hist = <String, int>{};
     for (var i = 0; i < 2000; i++) {
@@ -466,6 +525,7 @@ void main() {
         profile: profile,
         ceilings: const {},
         rng: Random(i),
+        includeHand: prefs.getBool('career.include_hand') ?? true,
       );
       final k = pick.axis?.storageKey ?? 'aucun';
       hist[k] = (hist[k] ?? 0) + 1;
