@@ -130,12 +130,15 @@ class ChallengeService {
             Position.full.index;
     final unlockGated =
         unlocks.isEmpty ? const <CapabilityAxis>{} : unlockGatedAxes(unlocks);
+    final depthCranLocked = unlocks.isNotEmpty &&
+        !_depthChallengeCranUnlocked(
+            profile, unlocks, maxChallengeDurationSeconds);
     final effectiveExclude = <CapabilityAxis>{
       ...excludeAxes,
       ...depthGated,
       ...unlockGated,
       if (!includeHand) ...CapabilityClamps.handAxes,
-      if (depthAtFull) CapabilityAxis.rhythmDepthMax,
+      if (depthAtFull || depthCranLocked) CapabilityAxis.rhythmDepthMax,
     };
     if (showcaseBranch != null) {
       final axis = _pickAxisOfBranch(
@@ -338,6 +341,28 @@ class ChallengeService {
       return (Position.values[newFromIdx], clampedTo);
     }
     return (from, clampedTo);
+  }
+
+  static const Map<Position, UnlockKey> _rhythmCranUnlocks = {
+    Position.throat: UnlockKey.throatPulse,
+    Position.full: UnlockKey.fullPulse,
+  };
+
+  static bool _depthChallengeCranUnlocked(
+    CapabilityProfile? profile,
+    Set<UnlockKey> unlocks,
+    int maxDurationSeconds,
+  ) {
+    const axis = CapabilityAxis.rhythmDepthMax;
+    final comfort = profile?.comfortOf(axis);
+    final played = comfort == null
+        ? _toOf(axis)!
+        : _depthCranAmplitude(thresholdFor(
+                ChallengeAxisKind.depthCran, comfort, axis,
+                maxDurationSeconds: maxDurationSeconds))
+            .$2;
+    final key = _rhythmCranUnlocks[played];
+    return key == null || unlocks.contains(key);
   }
 
   static (Position, Position) _depthCranAmplitude(int threshold) {

@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:beat_bitch/career/models/challenge.dart';
 import 'package:beat_bitch/career/models/specialization.dart';
+import 'package:beat_bitch/career/models/unlock_key.dart';
 import 'package:beat_bitch/career/services/challenge_service.dart';
 import 'package:beat_bitch/career/services/challenges/challenge_segment_builder.dart';
 import 'package:beat_bitch/controllers/session_controller.dart';
@@ -24,6 +25,7 @@ Future<Challenge?> _defi(
   CapabilityProfile profile, {
   int seed = 0,
   SpecializationBranch? showcase,
+  Set<UnlockKey> unlocks = const {},
 }) =>
     ChallengeService().buildForSession(
       profile: profile,
@@ -33,7 +35,22 @@ Future<Challenge?> _defi(
       isTutorial: false,
       maxChallengeDurationSeconds: 60,
       showcaseBranch: showcase,
+      unlocks: unlocks,
     );
+
+const _socle = {UnlockKey.basics, UnlockKey.rhythmMidBasic};
+
+Future<List<Challenge?>> _defis(
+  CapabilityProfile profile,
+  Set<UnlockKey> unlocks, {
+  int graines = 20,
+}) async =>
+    [
+      for (var seed = 0; seed < graines; seed++)
+        await _defi(profile, seed: seed, unlocks: unlocks),
+      await _defi(profile,
+          unlocks: unlocks, showcase: SpecializationBranch.profondeur),
+    ];
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -73,5 +90,46 @@ void main() {
         await _defi(profile, showcase: SpecializationBranch.profondeur);
     expect(vitrine?.axis, isNot(CapabilityAxis.rhythmDepthMax),
         reason: 'branche vitrine profondeur');
+  });
+
+  test('comfort au-delà de full (profil pollué) : aucun défi de profondeur',
+      () async {
+    final defis = await _defis(_profondeur(Position.balls), const {});
+    expect(defis.map((c) => c?.axis),
+        isNot(contains(CapabilityAxis.rhythmDepthMax)));
+  });
+
+  for (final (comfort, cible, deblocage) in [
+    (Position.throat, Position.full, UnlockKey.fullPulse),
+    (Position.mid, Position.throat, UnlockKey.throatPulse),
+  ]) {
+    test(
+        'comfort ${comfort.name} : défi vers ${cible.name} seulement avec '
+        '${deblocage.name}', () async {
+      final profile = _profondeur(comfort);
+      final sans = await _defis(profile, _socle);
+      expect(sans.map((c) => c?.axis),
+          isNot(contains(CapabilityAxis.rhythmDepthMax)));
+
+      final avec = await _defis(profile, {..._socle, deblocage});
+      final profondeur =
+          avec.where((c) => c?.axis == CapabilityAxis.rhythmDepthMax);
+      expect(profondeur, isNotEmpty, reason: 'témoin');
+      expect(profondeur.map((c) => c!.to).toSet(), {cible});
+    });
+  }
+
+  test('défi exploratoire head→throat seulement avec throatPulse', () async {
+    const vierge = CapabilityProfile({});
+    final sans = await _defis(vierge, _socle, graines: 200);
+    expect(sans.map((c) => c?.axis),
+        isNot(contains(CapabilityAxis.rhythmDepthMax)));
+
+    final avec =
+        await _defis(vierge, {..._socle, UnlockKey.throatPulse}, graines: 200);
+    final profondeur =
+        avec.where((c) => c?.axis == CapabilityAxis.rhythmDepthMax);
+    expect(profondeur, isNotEmpty, reason: 'témoin');
+    expect(profondeur.map((c) => c!.to).toSet(), {Position.throat});
   });
 }
