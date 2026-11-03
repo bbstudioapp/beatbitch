@@ -1073,6 +1073,23 @@ void main() {
     });
     expect(moment(trace, 'finish')['fail'], isTrue);
   }, timeout: const Timeout(Duration(seconds: 30)));
+
+  test(
+      'séance quittée avant la première consigne : écrite quand même, '
+      'sans consigne', () async {
+    final store = storeIn(tmp);
+    final ctrl = build(_jumpSession, store: store);
+    ctrl.onAppBackgrounded();
+    await ctrl.start();
+    expect(ctrl.isPaused, isTrue);
+    clock.at(1500);
+    await ctrl.stop();
+    await store.flush();
+    final trace = await onlyTrace(store);
+    expect(stepsOf(trace), isEmpty);
+    expect(namesOf(trace), ['pause', 'quit']);
+    expect(moment(trace, 'quit')['at'], 1500);
+  }, timeout: const Timeout(Duration(seconds: 20)));
 }
 
 class _MuteBeep extends BeepEngine {

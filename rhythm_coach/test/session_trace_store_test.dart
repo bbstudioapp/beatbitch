@@ -66,17 +66,23 @@ void main() {
 
   test(
       'une trace réécrite garde son fichier ; une trace sans consigne '
-      'n\'est pas écrite', () async {
+      'est écrite aussi', () async {
     final s = store();
     final r = played(s, 80);
     s.save(r);
     r.moment('pause', t: 1);
     s.save(r);
-    s.save(s.begin(origin: SessionTraceOrigin.library, session: _session)!);
+    now = now.add(const Duration(minutes: 1));
+    final empty =
+        s.begin(origin: SessionTraceOrigin.library, session: _session)!;
+    empty.close('quit', t: 0);
+    s.save(empty);
     await s.flush();
     final all = await s.readAll();
-    expect(all, hasLength(1));
-    expect((all.single['moments'] as List).single['e'], 'pause');
+    expect(all, hasLength(2));
+    expect((all.first['moments'] as List).single['e'], 'pause');
+    expect(all.last['steps'], isEmpty);
+    expect((all.last['moments'] as List).single['e'], 'quit');
   });
 
   test(

@@ -85,7 +85,7 @@ class SessionTraceStore {
   /// bornée, et ses erreurs sont avalées. Deux demandes pour la même trace
   /// pendant qu'une écriture attend n'en font qu'une.
   void save(SessionTraceRecorder trace) {
-    if (!isEnabled || !trace.hasSteps) return;
+    if (!isEnabled) return;
     if (!_queued.add(trace)) return;
     _tail = _tail.then((_) => _write(trace));
   }

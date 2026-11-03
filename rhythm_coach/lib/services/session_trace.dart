@@ -76,7 +76,6 @@ class SessionTraceRecorder {
         };
 
   bool get isClosed => _closed;
-  bool get hasSteps => _steps.isNotEmpty;
 
   bool get hasFail => _moments.any((m) => m['e'] == 'fail');
 

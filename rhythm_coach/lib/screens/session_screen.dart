@@ -574,6 +574,7 @@ class _SessionScreenContentState extends State<_SessionScreenContent> {
       _prepCountdown = _prepDurationSeconds;
     });
     _playIntroBackground();
+    context.read<SessionController>().onPrepCountdownStarted();
     unawaited(widget.tts.stop());
     widget.tts.speak(
       CoachPhrasesService.instance.current.prepCountdown(_prepDurationSeconds),

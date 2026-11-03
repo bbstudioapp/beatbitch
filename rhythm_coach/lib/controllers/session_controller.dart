@@ -452,6 +452,14 @@ class SessionController extends ChangeNotifier {
     _traceSave();
   }
 
+  SessionTraceRecorder? _beginTrace() => _traceStore?.begin(
+        origin: _traceOrigin,
+        session: _session,
+        coach: _coachTag,
+        level: _careerLevel,
+        quickie: _isQuickie,
+      );
+
   void _traceSave() {
     final trace = _trace;
     if (trace != null) _traceStore?.save(trace);
@@ -804,6 +812,9 @@ class SessionController extends ChangeNotifier {
     notifyListeners();
   }
 
+  void onPrepCountdownStarted() =>
+      (_trace ??= _beginTrace())?.moment('countdown', t: elapsedSeconds);
+
   Future<void> start() async {
     // Synchrone : un double-clic entre deux fois avant que `_state` ne bascule.
     if (_starting) return;
@@ -812,13 +823,14 @@ class SessionController extends ChangeNotifier {
     _backgroundedDuringStart = _appInBackground;
     try {
       if (_state == SessionState.idle || _state == SessionState.finished) {
-        _trace = _traceStore?.begin(
-          origin: _traceOrigin,
-          session: _session,
-          coach: _coachTag,
-          level: _careerLevel,
-          quickie: _isQuickie,
-        );
+        final launched = _trace;
+        if (_state == SessionState.idle &&
+            launched != null &&
+            !launched.isClosed) {
+          launched.moment('start', t: 0);
+        } else {
+          _trace = _beginTrace();
+        }
         _stopwatch.reset();
         _timelineOffset = Duration.zero;
         _playedOffset = Duration.zero;

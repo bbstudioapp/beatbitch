@@ -7,6 +7,7 @@ import 'package:beat_bitch/models/session_step.dart';
 import 'package:beat_bitch/screens/session_screen.dart';
 import 'package:beat_bitch/services/ambience_engine.dart';
 import 'package:beat_bitch/services/beep_engine.dart';
+import 'package:beat_bitch/services/coach_phrases_loader.dart';
 import 'package:beat_bitch/services/punishment_loader.dart';
 import 'package:beat_bitch/services/random_comments_loader.dart';
 import 'package:beat_bitch/services/session_trace.dart';
@@ -16,6 +17,24 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+const session = Session(
+  id: 'ecran',
+  name: 'ecran',
+  description: '',
+  durationSeconds: 30,
+  defaultMode: SessionMode.rhythm,
+  steps: [
+    SessionStep(time: 0, mode: SessionMode.rhythm, bpm: 40, duration: 30),
+  ],
+);
+const punishments = PunishmentBundle(failPhrases: [], punishments: []);
+const comments = RandomCommentsBundle(
+  comments: [],
+  minIntervalSeconds: 999,
+  maxIntervalSeconds: 999,
+  scriptedCooldownSeconds: 4,
+);
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -36,7 +55,7 @@ void main() {
         '.isEnabled',
   ];
 
-  setUp(() {
+  setUp(() async {
     tmp = Directory.systemTemp.createTempSync('trace_screen_');
     SessionTraceStore.instance.debugEnable(() async => tmp);
     SharedPreferences.setMockInitialValues({});
@@ -66,6 +85,7 @@ void main() {
                 onListen: (_, __) {},
               ));
     }
+    await CoachPhrasesService.instance.ensureLoaded(locale: const Locale('en'));
   });
 
   tearDown(() {
@@ -91,23 +111,6 @@ void main() {
       WidgetTester tester, SessionTraceOrigin? origin) async {
     await tester.binding.setSurfaceSize(const Size(1080, 2400));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    const session = Session(
-      id: 'ecran',
-      name: 'ecran',
-      description: '',
-      durationSeconds: 30,
-      defaultMode: SessionMode.rhythm,
-      steps: [
-        SessionStep(time: 0, mode: SessionMode.rhythm, bpm: 40, duration: 30),
-      ],
-    );
-    const punishments = PunishmentBundle(failPhrases: [], punishments: []);
-    const comments = RandomCommentsBundle(
-      comments: [],
-      minIntervalSeconds: 999,
-      maxIntervalSeconds: 999,
-      scriptedCooldownSeconds: 4,
-    );
     await tester.pumpWidget(MaterialApp(
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
@@ -171,6 +174,78 @@ void main() {
     final trace = await playThenLeave(tester, null);
     expect(trace['kind'], 'library');
     expect(trace.containsKey('encore'), isFalse);
+  });
+
+  Future<void> mountWithIntro(WidgetTester tester) async {
+    await tester.binding.setSurfaceSize(const Size(1080, 2400));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(MaterialApp(
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      home: SessionScreen(
+        session: session,
+        tts: TtsService(),
+        beep: _SilentBeepEngine(),
+        ambience: _SilentAmbienceEngine(),
+        punishmentBundle: punishments,
+        randomComments: comments,
+        introText: 'intro',
+        traceOrigin: const SessionTraceOrigin(SessionTraceKind.career),
+      ),
+    ));
+    await tester.pump();
+    expect(find.text("I'M READY"), findsOneWidget);
+  }
+
+  Future<List<Map<String, dynamic>>> leaveAndRead(WidgetTester tester) async {
+    await tester.pumpWidget(const SizedBox());
+    final dir = Directory('${tmp.path}/session_traces');
+    List<File> files() => dir.existsSync()
+        ? dir
+            .listSync()
+            .whereType<File>()
+            .where((f) => f.path.endsWith('.json'))
+            .toList()
+        : const [];
+    bool closed() =>
+        files().isNotEmpty &&
+        files().every((f) => f.readAsStringSync().contains('"e":"quit"'));
+    for (var i = 0; i < 60 && !closed(); i++) {
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pump(const Duration(milliseconds: 500));
+    }
+    await tester.pump(const Duration(seconds: 6));
+    return [
+      for (final f in files())
+        jsonDecode(f.readAsStringSync()) as Map<String, dynamic>
+    ];
+  }
+
+  List<String> namesOf(Map<String, dynamic> trace) => [
+        for (final m in (trace['moments'] as List).cast<Map>()) m['e'] as String
+      ];
+
+  testWidgets(
+      'écran monté puis quitté pendant l\'intro, sans lancement : '
+      'aucune trace', (tester) async {
+    await mountWithIntro(tester);
+    await tester.pump(const Duration(seconds: 3));
+    expect(await leaveAndRead(tester), isEmpty);
+  });
+
+  testWidgets(
+      'écran quitté pendant le décompte de préparation : la séance est '
+      'écrite, sans consigne', (tester) async {
+    await mountWithIntro(tester);
+    await tester.tap(find.text("I'M READY"));
+    await tester.pump(const Duration(seconds: 2));
+    final traces = await leaveAndRead(tester);
+    expect(traces, hasLength(1));
+    expect(traces.single['kind'], 'career');
+    expect(traces.single['steps'], isEmpty);
+    expect(namesOf(traces.single), ['countdown', 'quit']);
+    expect((traces.single['moments'] as List).last['why'], 'dispose');
   });
 }
 
