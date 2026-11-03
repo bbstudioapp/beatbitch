@@ -1,6 +1,7 @@
 import '../models/hold_move.dart';
 import '../models/session.dart';
 import '../models/session_step.dart';
+import 'saliva_engine.dart';
 
 enum SessionTraceKind { career, custom, library, surprise }
 
@@ -89,6 +90,10 @@ class SessionTraceRecorder {
     int? bpmEnd,
     int? duration,
     List<HoldMove> moves = const [],
+    BeatAnchor anchor = BeatAnchor.none,
+    int ratio = 1,
+    SwallowMode? swallowMode,
+    bool awaitReady = false,
     bool useMe = false,
   }) {
     if (_closed) return;
@@ -103,6 +108,10 @@ class SessionTraceRecorder {
       if (bpmEnd != null) 'bpmEnd': bpmEnd,
       if (duration != null) 'dur': duration,
       if (moves.isNotEmpty) 'moves': [for (final m in moves) m.toJson()],
+      if (anchor != BeatAnchor.none) 'anchor': anchor.name,
+      if (ratio != 1) 'ratio': ratio,
+      if (swallowMode != null) 'swallowMode': swallowMode.name,
+      if (awaitReady) 'awaitReady': true,
       if (useMe) 'useMe': true,
     });
   }

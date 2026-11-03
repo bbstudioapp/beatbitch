@@ -2,7 +2,10 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:beat_bitch/career/models/challenge.dart';
+import 'package:beat_bitch/career/models/level_milestone.dart';
+import 'package:beat_bitch/career/models/unlock_key.dart';
 import 'package:beat_bitch/controllers/session_controller.dart';
+import 'package:beat_bitch/main.dart' show milestoneService;
 import 'package:beat_bitch/models/posture.dart';
 import 'package:beat_bitch/models/punishment.dart';
 import 'package:beat_bitch/models/session.dart';
@@ -15,6 +18,7 @@ import 'package:beat_bitch/services/music_clock.dart';
 import 'package:beat_bitch/services/music_engine.dart';
 import 'package:beat_bitch/services/punishment_loader.dart';
 import 'package:beat_bitch/services/random_comments_loader.dart';
+import 'package:beat_bitch/services/saliva_engine.dart';
 import 'package:beat_bitch/services/session_trace.dart';
 import 'package:beat_bitch/services/session_trace_store.dart';
 import 'package:beat_bitch/services/tts_service.dart';
@@ -708,6 +712,102 @@ void main() {
         moment(trace, 'useMeEnd')['held'], prefs.getInt('stats.max_use_me_sec'),
         reason: 'la durée notée est celle que le profil a reçue');
   }, timeout: const Timeout(Duration(seconds: 70)));
+
+  test(
+      'une consigne porte son ancrage, sa force, la règle de déglutition en '
+      'vigueur et l\'attente de mise en place', () async {
+    milestoneService.seedForTest(catalog: const [
+      LevelMilestone(
+        id: 'trace-salive',
+        humilRequired: 0,
+        displayLabel: 'trace-salive',
+        sequence: [],
+        durationSeconds: 1,
+        unlocks: [UnlockKey.sloppySwallowControl],
+      ),
+    ], completed: {
+      'trace-salive'
+    });
+    addTearDown(() => milestoneService.seedForTest(catalog: const []));
+    final store = storeIn(tmp);
+    final ctrl = build(
+      const Session(
+        id: 'trace-consigne',
+        name: 'trace-consigne',
+        description: '',
+        durationSeconds: 60,
+        defaultMode: SessionMode.rhythm,
+        steps: [
+          SessionStep(
+              time: 0,
+              mode: SessionMode.rhythm,
+              from: Position.head,
+              to: Position.throat,
+              bpm: 80,
+              anchor: BeatAnchor.to,
+              ratio: 3,
+              swallowMode: SwallowMode.forbidden),
+          SessionStep(
+              time: 1,
+              mode: SessionMode.lick,
+              from: Position.tip,
+              to: Position.head,
+              bpm: 60,
+              swallowMode: SwallowMode.allowed,
+              awaitReady: true),
+        ],
+      ),
+      store: store,
+    );
+    await ctrl.start();
+    await waitUntil(() => ctrl.awaitingPostureReady);
+    expect(ctrl.awaitingPostureReady, isTrue);
+    await ctrl.stop();
+    await store.flush();
+    final steps = stepsOf(await onlyTrace(store));
+    expect(steps, hasLength(2));
+    expect(
+        steps[0],
+        allOf(containsPair('anchor', 'to'), containsPair('ratio', 3),
+            containsPair('swallowMode', 'forbidden')));
+    expect(steps[0].keys, isNot(contains('awaitReady')));
+    expect(
+        steps[1],
+        allOf(containsPair('swallowMode', 'allowed'),
+            containsPair('awaitReady', true)));
+    expect(steps[1].keys, isNot(anyOf(contains('anchor'), contains('ratio'))));
+  }, timeout: const Timeout(Duration(seconds: 20)));
+
+  test(
+      'déglutition interdite sans la compétence : la consigne note la règle '
+      'restée en vigueur', () async {
+    milestoneService.seedForTest(catalog: const []);
+    final store = storeIn(tmp);
+    final ctrl = build(
+      const Session(
+        id: 'trace-salive-ignoree',
+        name: 'trace-salive-ignoree',
+        description: '',
+        durationSeconds: 60,
+        defaultMode: SessionMode.rhythm,
+        steps: [
+          SessionStep(
+              time: 0,
+              mode: SessionMode.rhythm,
+              from: Position.head,
+              to: Position.mid,
+              bpm: 80,
+              swallowMode: SwallowMode.forbidden),
+        ],
+      ),
+      store: store,
+    );
+    await ctrl.start();
+    expect(ctrl.swallowMode, SwallowMode.allowed);
+    await ctrl.stop();
+    await store.flush();
+    expect(stepsOf(await onlyTrace(store)).single['swallowMode'], 'allowed');
+  }, timeout: const Timeout(Duration(seconds: 20)));
 }
 
 class _SpyBeep extends BeepEngine {

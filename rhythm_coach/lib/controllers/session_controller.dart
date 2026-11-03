@@ -416,6 +416,8 @@ class SessionController extends ChangeNotifier {
   void _traceStep(SessionStep step, SessionTraceSource source) {
     final trace = _trace;
     if (trace == null || step.isTextOnly) return;
+    // Déglutition et mise en place ne sont appliquées que par `_checkSteps`.
+    final scripted = source == SessionTraceSource.main;
     trace.step(
       source: source,
       t: elapsedSeconds,
@@ -426,6 +428,10 @@ class SessionController extends ChangeNotifier {
       bpmEnd: step.bpmEnd,
       duration: step.duration,
       moves: _beep.currentMoves,
+      anchor: step.anchor,
+      ratio: step.ratio,
+      swallowMode: scripted && step.swallowMode != null ? _swallowMode : null,
+      awaitReady: scripted && step.awaitReady,
       useMe: step.useMe,
     );
   }
