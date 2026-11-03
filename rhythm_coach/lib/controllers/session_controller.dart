@@ -1452,7 +1452,8 @@ class SessionController extends ChangeNotifier {
     _updateMilestonePose();
     _postureGate = _newPostureGate();
     _readyTimeout?.cancel();
-    _readyTimeout = Timer(_readyTimeoutDuration, confirmPostureReady);
+    _readyTimeout =
+        Timer(_readyTimeoutDuration, () => _confirmPostureReady('timeout'));
     notifyListeners();
   }
 
@@ -1463,8 +1464,11 @@ class SessionController extends ChangeNotifier {
         failGeneration: _failGen,
       );
 
-  void confirmPostureReady() {
+  void confirmPostureReady() => _confirmPostureReady('button');
+
+  void _confirmPostureReady(String by) {
     if (_postureGate == null) return;
+    _traceMoment('ready', {'by': by});
     _postureGate = null;
     _readyTimeout?.cancel();
     _readyTimeout = null;

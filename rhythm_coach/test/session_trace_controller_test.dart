@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:beat_bitch/career/models/challenge.dart';
@@ -67,6 +68,23 @@ const _shortSession = Session(
         from: Position.head,
         to: Position.mid,
         bpm: 80),
+  ],
+);
+
+const _readySession = Session(
+  id: 'trace-pret',
+  name: 'trace-pret',
+  description: '',
+  durationSeconds: 60,
+  defaultMode: SessionMode.rhythm,
+  steps: [
+    SessionStep(
+        time: 0,
+        mode: SessionMode.rhythm,
+        from: Position.head,
+        to: Position.mid,
+        bpm: 80,
+        awaitReady: true),
   ],
 );
 
@@ -808,6 +826,77 @@ void main() {
     await store.flush();
     expect(stepsOf(await onlyTrace(store)).single['swallowMode'], 'allowed');
   }, timeout: const Timeout(Duration(seconds: 20)));
+
+  test('mise en place validée au bouton : « prête » notée', () async {
+    final store = storeIn(tmp);
+    final ctrl = build(_readySession, store: store);
+    await ctrl.start();
+    await waitUntil(() => ctrl.awaitingPostureReady);
+    expect(ctrl.awaitingPostureReady, isTrue);
+    clock.at(4200);
+    ctrl.confirmPostureReady();
+    await ctrl.stop();
+    await store.flush();
+    final trace = await onlyTrace(store);
+    expect(namesOf(trace), ['ready', 'quit']);
+    expect(moment(trace, 'ready'),
+        allOf(containsPair('at', 4200), containsPair('by', 'button')));
+  }, timeout: const Timeout(Duration(seconds: 20)));
+
+  testWidgets(
+      'mise en place jamais validée : « prête » notée à l\'expiration du délai',
+      (tester) async {
+    final store = storeIn(tmp);
+    const audioEvents = [
+      EventChannel('xyz.luan/audioplayers.global/events'),
+      EventChannel('xyz.luan/audioplayers/events/ambience_loop'),
+    ];
+    for (final c in audioEvents) {
+      messenger.setMockStreamHandler(
+          c, MockStreamHandler.inline(onListen: (_, __) {}));
+      addTearDown(() => messenger.setMockStreamHandler(c, null));
+    }
+    final ctrl = build(_readySession, store: store, beep: _MuteBeep());
+    unawaited(ctrl.start());
+    for (var i = 0; i < 20 && !ctrl.awaitingPostureReady; i++) {
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+    expect(ctrl.awaitingPostureReady, isTrue);
+    await tester.pump(const Duration(minutes: 2, seconds: 1));
+    expect(ctrl.awaitingPostureReady, isFalse);
+    unawaited(ctrl.stop());
+    final dir = Directory('${tmp.path}/session_traces');
+    bool written() =>
+        dir.existsSync() && dir.listSync().any((e) => e.path.endsWith('.json'));
+    for (var i = 0; i < 60 && !written(); i++) {
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pump(const Duration(milliseconds: 500));
+    }
+    await tester.pump(const Duration(seconds: 6));
+    final file = dir.listSync().singleWhere((e) => e.path.endsWith('.json'));
+    final trace =
+        jsonDecode(File(file.path).readAsStringSync()) as Map<String, dynamic>;
+    expect(namesOf(trace), ['ready', 'quit']);
+    expect(moment(trace, 'ready')['by'], 'timeout');
+    ctrl.dispose();
+    debugDefaultTargetPlatformOverride = null;
+  });
+}
+
+class _MuteBeep extends BeepEngine {
+  @override
+  Future<void> init() async {}
+  @override
+  Future<void> applyStep(SessionStep step, SessionMode sessionMode) async {}
+  @override
+  Future<void> pause() async {}
+  @override
+  Future<void> resume() async {}
+  @override
+  Future<void> stop() async {}
+  @override
+  Future<void> dispose() async {}
 }
 
 class _SpyBeep extends BeepEngine {
