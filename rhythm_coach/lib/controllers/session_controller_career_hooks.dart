@@ -123,8 +123,6 @@ extension CareerHooksOrchestrator on SessionController {
         : null;
   }
 
-  /// Jalons de la séance que la suite post-défi doit rejouer : ceux dont la
-  /// fenêtre n'est pas terminée au déclencheur, hors jalons déjà acquis.
   MilestonePlan get postChallengeMilestonePlan {
     final playedUntil = _activeChallengeTriggerSec ?? elapsedSeconds;
     LevelMilestone? unplayed(String? id, int? start, int? duration) {

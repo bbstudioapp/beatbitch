@@ -9,13 +9,6 @@ import '../services/session_trace_store.dart';
 import '../theme/app_theme.dart';
 import 'export_delivery.dart';
 
-/// Section DIAGNOSTIC de l'écran Profil : bouton qui ouvre une bottom sheet
-/// de confirmation, à partir de laquelle la joueuse peut partager ou
-/// enregistrer un export JSON de son profil.
-///
-/// L'export n'est jamais déclenché automatiquement et ne sort jamais de
-/// l'appareil tant que la joueuse n'a pas appuyé elle-même sur Partager /
-/// Enregistrer / Télécharger.
 class DiagnosticExportSection extends StatelessWidget {
   const DiagnosticExportSection({super.key});
 
@@ -119,9 +112,7 @@ class _ExportConfirmSheetState extends State<_ExportConfirmSheet> {
       );
       if (!mounted) return;
       if (outcome == ExportDeliveryOutcome.cancelled) {
-        // L'utilisatrice a fermé la save dialog desktop : on rétablit l'état
-        // de la sheet pour qu'elle puisse réessayer ou annuler proprement,
-        // sans snackbar trompeuse.
+        // Dialogue d'enregistrement fermé : pas de snackbar trompeuse.
         setState(() => _running = false);
         return;
       }
