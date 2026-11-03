@@ -15,6 +15,7 @@ import '../../services/coach_phrases_loader.dart';
 import '../../services/hold_verifier.dart';
 import '../../services/punishment_loader.dart';
 import '../../services/random_comments_loader.dart';
+import '../../services/session_trace.dart';
 import '../../services/tts_service.dart';
 import '../../services/user_profile_service.dart';
 import '../../theme/app_theme.dart';
@@ -231,6 +232,7 @@ class _CustomModeScreenState extends State<CustomModeScreen> {
             isCareer: false,
             staminaProfile: result.staminaProfile,
             introText: introText,
+            traceOrigin: const SessionTraceOrigin(SessionTraceKind.custom),
             autoStart: introText == null,
             phraseBank: bank,
             holdVerifier: verifier,
@@ -296,6 +298,8 @@ class _CustomModeScreenState extends State<CustomModeScreen> {
           isCareer: false,
           staminaProfile: result.staminaProfile,
           phraseBank: bank,
+          traceOrigin:
+              const SessionTraceOrigin(SessionTraceKind.custom, encore: true),
           autoStart: true,
           holdVerifier: verifier,
           canSave: true,

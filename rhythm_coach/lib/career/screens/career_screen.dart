@@ -17,6 +17,7 @@ import '../../services/capability_service.dart';
 import '../../services/coach_phrases_loader.dart';
 import '../../services/punishment_loader.dart';
 import '../../services/random_comments_loader.dart';
+import '../../services/session_trace.dart';
 import '../../services/stats_service.dart';
 import '../../services/tts_service.dart';
 import '../../services/user_profile_service.dart';
@@ -367,6 +368,7 @@ class _CareerScreenState extends State<CareerScreen> {
           isCareer: true,
           isQuickie: quickie,
           careerLevel: clamped,
+          traceOrigin: const SessionTraceOrigin(SessionTraceKind.career),
           staminaProfile: result.staminaProfile,
           capabilityOverloadAxis: result.overloadAxis,
           capabilityProfile: bundle.capabilityProfile,
@@ -840,6 +842,8 @@ class _CareerScreenState extends State<CareerScreen> {
           isCareer: true,
           isQuickie: quickie,
           careerLevel: level,
+          traceOrigin:
+              const SessionTraceOrigin(SessionTraceKind.career, encore: true),
           staminaProfile: result.staminaProfile,
           capabilityOverloadAxis: result.overloadAxis,
           capabilityProfile: bundle.capabilityProfile,

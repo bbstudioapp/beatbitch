@@ -39,6 +39,8 @@ import '../services/platform_capabilities.dart';
 import '../services/punishment_loader.dart';
 import '../services/random_comments_loader.dart';
 import '../services/saved_sessions_repository.dart';
+import '../services/session_trace.dart';
+import '../services/session_trace_store.dart';
 import '../services/stats_service.dart';
 import '../services/tts_service.dart';
 import 'camera_test_screen.dart';
@@ -125,6 +127,8 @@ class SessionScreen extends StatefulWidget {
 
   final bool hideTimerOverride;
 
+  final SessionTraceOrigin traceOrigin;
+
   const SessionScreen({
     super.key,
     required this.session,
@@ -165,6 +169,7 @@ class SessionScreen extends StatefulWidget {
     this.closeAppOnEnd = false,
     this.anatomy,
     this.hideTimerOverride = false,
+    this.traceOrigin = SessionTraceOrigin.library,
   });
 
   @override
@@ -209,6 +214,8 @@ class _SessionScreenState extends State<SessionScreen>
       includeHand: widget.includeHand,
       anatomy: anatomy,
       isQuickie: widget.isQuickie,
+      traceStore: SessionTraceStore.instance,
+      traceOrigin: widget.traceOrigin,
     );
     _controller.onMilestoneRetry = widget.onMilestoneRetry;
     _controller.onUseMeEnded = widget.onUseMeEnded;

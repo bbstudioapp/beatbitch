@@ -18,6 +18,7 @@ import '../services/beep_engine.dart';
 import '../services/camera_motion_service.dart';
 import '../services/punishment_loader.dart';
 import '../services/random_comments_loader.dart';
+import '../services/session_trace.dart';
 import '../services/stats_service.dart';
 import '../services/surprise_alert_service.dart';
 import '../services/tts_service.dart';
@@ -179,6 +180,8 @@ class SurpriseRouter {
         coachTag: activeCoach.slug,
         isCareer: true,
         isQuickie: true,
+        traceOrigin:
+            SessionTraceOrigin(SessionTraceKind.surprise, encore: replace),
         careerLevel: bundle.synthLevel,
         staminaProfile: result.staminaProfile,
         phraseBank: coachBank,

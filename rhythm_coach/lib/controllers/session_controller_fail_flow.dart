@@ -17,6 +17,8 @@ extension FailFlowOrchestrator on SessionController {
       return;
     }
 
+    _traceMoment('fail');
+    _traceSave();
     _playedAtLastFail = playedElapsed;
     final endsUseMe = _useMeActive;
     if (endsUseMe) _useMeFailEndings++;
@@ -96,14 +98,14 @@ extension FailFlowOrchestrator on SessionController {
           stamina > SessionController._breathSkipStaminaThreshold;
       final breathSeconds =
           isFresh ? (3 + _random.nextInt(3)) : (8 + _random.nextInt(8));
-      await _beep.applyStep(
-        SessionStep(
-          time: 0,
-          mode: SessionMode.breath,
-          duration: breathSeconds,
-        ),
-        session.defaultMode,
+      final breathStep = SessionStep(
+        time: 0,
+        mode: SessionMode.breath,
+        duration: breathSeconds,
       );
+      final breathing = _beep.applyStep(breathStep, session.defaultMode);
+      _traceStep(breathStep, SessionTraceSource.failBreath);
+      await breathing;
       await _syncAmbienceToCurrentMode();
       await _waitInterruptible(Duration(seconds: breathSeconds), gen: myGen);
       if (!_isFailFlowAlive(myGen)) return;
@@ -113,7 +115,10 @@ extension FailFlowOrchestrator on SessionController {
       _failPhase = FailPhase.punishment;
       _notify();
       if (_currentPunishment != null) {
+        _traceMoment('punishment', {'id': _currentPunishment!.id});
         await _runPunishment(_currentPunishment!);
+        _traceMoment(
+            'punishmentEnd', {if (_punishmentAbandoned) 'abandoned': true});
         if (_isFailFlowAlive(myGen) && !_punishmentAbandoned) {
           _humiliation.onPunishmentCompleted();
           _obedience.onPunishmentCompleted();
@@ -184,6 +189,7 @@ extension FailFlowOrchestrator on SessionController {
   }
 
   Future<void> _pauseAfterFail() async {
+    _tracePause();
     await _stopTtsBounded();
     await _beep.pause();
     await _ambience.pause();
@@ -192,6 +198,8 @@ extension FailFlowOrchestrator on SessionController {
   }
 
   Future<void> _triggerMusicalFail() async {
+    _traceMoment('fail');
+    _traceSave();
     final track = session.music!;
     _hadFailThisSession = true;
     _playedAtLastFail = playedElapsed;
@@ -203,14 +211,14 @@ extension FailFlowOrchestrator on SessionController {
     _musicBreathUntil = elapsed + breath;
     _failPhase = FailPhase.breath;
     _notify();
-    await _beep.applyStep(
-      SessionStep(
-        time: 0,
-        mode: SessionMode.breath,
-        duration: (breath.inMilliseconds / 1000).ceil(),
-      ),
-      session.defaultMode,
+    final breathStep = SessionStep(
+      time: 0,
+      mode: SessionMode.breath,
+      duration: (breath.inMilliseconds / 1000).ceil(),
     );
+    final breathing = _beep.applyStep(breathStep, session.defaultMode);
+    _traceStep(breathStep, SessionTraceSource.failBreath);
+    await breathing;
   }
 
   void _endMusicBreath(int seconds) {
@@ -224,19 +232,18 @@ extension FailFlowOrchestrator on SessionController {
     if (last == null) return;
     final duration = last.duration;
     _lastConfigStep = last;
-    _beep.applyStep(
-      SessionStep(
-        time: seconds,
-        from: last.from,
-        to: last.to,
-        bpm: last.bpm,
-        bpmEnd: last.bpmEnd,
-        mode: last.mode,
-        duration:
-            duration == null ? null : max(1, last.time + duration - seconds),
-      ),
-      session.defaultMode,
+    final resumed = SessionStep(
+      time: seconds,
+      from: last.from,
+      to: last.to,
+      bpm: last.bpm,
+      bpmEnd: last.bpmEnd,
+      mode: last.mode,
+      duration:
+          duration == null ? null : max(1, last.time + duration - seconds),
     );
+    _beep.applyStep(resumed, session.defaultMode);
+    _traceStep(resumed, SessionTraceSource.restore);
   }
 
   Future<void> _releaseMusic() async {
@@ -288,6 +295,7 @@ extension FailFlowOrchestrator on SessionController {
         final step = p.steps[nextIdx];
         if (!step.isTextOnly) {
           _beep.applyStep(step, session.defaultMode);
+          _traceStep(step, SessionTraceSource.punishment);
           modeChanged = true;
         }
         if (step.text.isNotEmpty) {
@@ -379,7 +387,10 @@ extension FailFlowOrchestrator on SessionController {
     _notify();
 
     try {
+      _traceMoment('punishment', {'id': p.id, 'surprise': true});
       await _runPunishment(p);
+      _traceMoment(
+          'punishmentEnd', {if (_punishmentAbandoned) 'abandoned': true});
       if (_isFailFlowAlive(myGen) && !_punishmentAbandoned) {
         _humiliation.onPunishmentCompleted();
         _obedience.onPunishmentCompleted();
@@ -424,6 +435,7 @@ extension FailFlowOrchestrator on SessionController {
     final last = _lastConfigStep;
     if (last == null) return;
     final applying = _beep.applyStep(last, session.defaultMode);
+    _traceStep(last, SessionTraceSource.restore);
     _failPhase = null;
     _currentPunishment = null;
     _state = SessionState.running;

@@ -58,6 +58,7 @@ extension CareerHooksOrchestrator on SessionController {
     bool useMe = false,
   }) async {
     if (_state != SessionState.running) return;
+    _traceMoment('upgrade', {if (useMe) 'useMe': true});
 
     final start = elapsedSeconds;
     if (useMe) {
@@ -96,6 +97,7 @@ extension CareerHooksOrchestrator on SessionController {
   Future<bool> _resumeNormalSession() async {
     final upcoming = await onUseMeEnded?.call(this);
     if (upcoming == null) return false;
+    _traceMoment('resumeNormal');
     _session = SessionController.buildUpgradedSession(
       previous: _session,
       upcoming: upcoming,
@@ -152,6 +154,7 @@ extension CareerHooksOrchestrator on SessionController {
     required Session upcomingSession,
   }) async {
     if (_state != SessionState.running || _useMeActive) return;
+    _traceMoment('regen');
     final playedUntil = _activeChallengeTriggerSec;
     final breathEnd = playedUntil ?? elapsedSeconds;
     _session = SessionController.buildPostChallengeRegenSession(

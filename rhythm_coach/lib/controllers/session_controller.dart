@@ -35,6 +35,8 @@ import '../services/obedience_engine.dart';
 import '../services/punishment_loader.dart';
 import '../services/random_comments_loader.dart';
 import '../services/saliva_engine.dart';
+import '../services/session_trace.dart';
+import '../services/session_trace_store.dart';
 import '../services/stamina_engine.dart';
 import '../services/stats_service.dart';
 import '../services/tts_service.dart';
@@ -371,6 +373,8 @@ class SessionController extends ChangeNotifier {
     bool isQuickie = false,
     String? coachTag,
     MusicEngine? music,
+    SessionTraceStore? traceStore,
+    SessionTraceOrigin traceOrigin = SessionTraceOrigin.library,
   })  : _session = session,
         _music = session.music == null ? null : (music ?? MusicEngine()),
         _tts = tts,
@@ -397,8 +401,53 @@ class SessionController extends ChangeNotifier {
         _includeHand = includeHand,
         _anatomy = anatomy,
         _isQuickie = isQuickie,
-        _coachTag = coachTag {
+        _coachTag = coachTag,
+        _traceStore = traceStore,
+        _traceOrigin = traceOrigin {
     _beep.onBeat = _handleBeat;
+  }
+
+  final SessionTraceStore? _traceStore;
+  final SessionTraceOrigin _traceOrigin;
+  SessionTraceRecorder? _trace;
+
+  /// Lu juste après la partie synchrone de `applyStep` : le moteur a résolu
+  /// la consigne (profondeur tirée, BPM hérité) avant son premier `await`.
+  void _traceStep(SessionStep step, SessionTraceSource source) {
+    final trace = _trace;
+    if (trace == null || step.isTextOnly) return;
+    trace.step(
+      source: source,
+      t: elapsedSeconds,
+      mode: _beep.currentMode,
+      from: _beep.currentFrom,
+      to: _beep.currentTo,
+      bpm: _beep.currentBpm,
+      bpmEnd: step.bpmEnd,
+      duration: step.duration,
+      moves: _beep.currentMoves,
+      useMe: step.useMe,
+    );
+  }
+
+  void _traceMoment(String name, [Map<String, dynamic>? data]) =>
+      _trace?.moment(name, t: elapsedSeconds, data: data);
+
+  void _traceSave() {
+    final trace = _trace;
+    if (trace != null) _traceStore?.save(trace);
+  }
+
+  void _tracePause() {
+    _traceMoment('pause', {if (_appInBackground) 'bg': true});
+    _traceSave();
+  }
+
+  void _traceClose(String name, [Map<String, dynamic>? data]) {
+    final trace = _trace;
+    if (trace == null || trace.isClosed) return;
+    trace.close(name, t: elapsedSeconds, data: data);
+    _traceStore?.save(trace);
   }
 
   final double _seedHumiliationSession;
@@ -518,6 +567,7 @@ class SessionController extends ChangeNotifier {
     if (!_useMeActive) return;
     _useMeActive = false;
     final held = playedElapsed - _useMeStartedPlayed;
+    _traceMoment('useMeEnd', {'held': held.inSeconds});
     _capabilityTracker?.recordUseMeHeld(held.inSeconds);
     await _stats.recordUseMeHeld(held.inSeconds);
   }
@@ -720,6 +770,7 @@ class SessionController extends ChangeNotifier {
   void onAppBackgrounded() {
     _appInBackground = true;
     if (_starting) _backgroundedDuringStart = true;
+    _traceSave();
     notifyListeners();
     unawaited(pause());
   }
@@ -737,6 +788,13 @@ class SessionController extends ChangeNotifier {
     _backgroundedDuringStart = _appInBackground;
     try {
       if (_state == SessionState.idle || _state == SessionState.finished) {
+        _trace = _traceStore?.begin(
+          origin: _traceOrigin,
+          session: _session,
+          coach: _coachTag,
+          level: _careerLevel,
+          quickie: _isQuickie,
+        );
         _stopwatch.reset();
         _timelineOffset = Duration.zero;
         _playedOffset = Duration.zero;
@@ -851,6 +909,7 @@ class SessionController extends ChangeNotifier {
 
       if (_backgroundedDuringStart) {
         await _music?.pause();
+        _tracePause();
         _state = SessionState.paused;
         notifyListeners();
         return;
@@ -884,6 +943,7 @@ class SessionController extends ChangeNotifier {
 
   Future<void> pause() async {
     if (_state != SessionState.running || _failActive) return;
+    _tracePause();
     final musicPaused = _music?.pause();
     _stopwatch.stop();
     _ticker?.cancel();
@@ -900,6 +960,7 @@ class SessionController extends ChangeNotifier {
 
   Future<void> resume() async {
     if (_state != SessionState.paused) return;
+    _traceMoment('resume');
     final failExit = _deferredFailExit;
     if (failExit != null) {
       _deferredFailExit = null;
@@ -925,6 +986,7 @@ class SessionController extends ChangeNotifier {
   }
 
   Future<void> stop() async {
+    _traceClose('quit');
     _failActive = false;
     _punishmentTicker?.cancel();
     _punishmentTicker = null;
@@ -1253,6 +1315,7 @@ class SessionController extends ChangeNotifier {
         _disarmHoldVerifier();
         final previousConfig = _lastConfigStep;
         _beep.applyStep(step, session.defaultMode);
+        _traceStep(step, SessionTraceSource.main);
         final resolvedMode = step.mode ?? session.defaultMode;
         if (!_session.noStats) {
           _stats.markModeUsed(resolvedMode);
@@ -1444,6 +1507,7 @@ class SessionController extends ChangeNotifier {
 
   Future<void> _finish() async {
     if (_released) return;
+    _traceClose('finish', {if (_hadFailThisSession) 'fail': true});
     _stopwatch.stop();
     _ticker?.cancel();
     _ticker = null;
@@ -1899,6 +1963,7 @@ class SessionController extends ChangeNotifier {
     // En premier : les awaits encore en vol testent ce flag avant de relancer un speak/beep.
     final wasAlreadyReleased = _released;
     _released = true;
+    _traceClose('quit', {'why': 'dispose'});
     _failActive = false;
     _punishmentTicker?.cancel();
     _randomCommentTimer?.cancel();

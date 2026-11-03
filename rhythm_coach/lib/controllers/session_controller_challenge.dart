@@ -568,6 +568,10 @@ extension ChallengeOrchestrator on SessionController {
   /// une pause" et la joueuse souffle.
   void _completeChallenge(ChallengeOutcome outcome) {
     if (_challengePhase == ChallengePhase.ended) return;
+    _traceMoment('challengeEnd', {
+      if (_activeChallenge != null) 'axis': _activeChallenge!.axis.storageKey,
+      'outcome': outcome.name,
+    });
     _challengeOutcome = outcome;
     _challengePhase = ChallengePhase.ended;
     final ch = _activeChallenge;
@@ -686,14 +690,13 @@ extension ChallengeOrchestrator on SessionController {
     // celui du step défi, restauré naturellement quand le step suivant
     // sera consommé après expiration du breath).
     if (!_released) {
-      _beep.applyStep(
-        const SessionStep(
-          time: 0,
-          mode: SessionMode.breath,
-          duration: _postChallengeBreathSeconds,
-        ),
-        session.defaultMode,
+      const breath = SessionStep(
+        time: 0,
+        mode: SessionMode.breath,
+        duration: _postChallengeBreathSeconds,
       );
+      _beep.applyStep(breath, session.defaultMode);
+      _traceStep(breath, SessionTraceSource.challengeBreath);
       _pickBackground(BackgroundContext(
         mode: SessionMode.breath.name,
         coach: _coachTag,
@@ -714,6 +717,7 @@ extension ChallengeOrchestrator on SessionController {
   /// censée garder la salive en bouche). Le mode pré-défi est sauvegardé
   /// dans `_challengeSavedSwallowMode` et restauré au reset post-`ended`.
   void _startChallengeStreaming(Challenge challenge) {
+    _traceMoment('challengeStart', {'axis': challenge.axis.storageKey});
     final builder = builderForAxis(challenge.axis)
       ..start(
         challenge: challenge,
@@ -755,6 +759,7 @@ extension ChallengeOrchestrator on SessionController {
     _challengeStepStartedAtSec = nowRealSec;
     if (_released) return;
     _beep.applyStep(next, _session.defaultMode);
+    _traceStep(next, SessionTraceSource.challenge);
     _pickBackground(_buildChallengeBackgroundContext(next));
     _configApplied = true;
     _lastConfigStep = next;

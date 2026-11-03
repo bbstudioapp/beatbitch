@@ -66,6 +66,7 @@ extension BreakSequencer on SessionController {
     _disarmHoldVerifier();
     unawaited(_beep.pause());
     final newPose = b.newPose;
+    _traceMoment('break', {if (newPose != null) 'pose': newPose.name});
     if (newPose != null) _currentPose = newPose;
     final bank = _phraseBank;
     final phrase = newPose != null
@@ -124,6 +125,7 @@ extension BreakSequencer on SessionController {
       return;
     }
     _currentPose = change.pose;
+    _traceMoment('posture', {'pose': change.pose.name});
     _disarmHoldVerifier();
     unawaited(_beep.pause());
     final phrase = _phraseBank?.pickPostureChange(change.pose, _random);
@@ -143,6 +145,7 @@ extension BreakSequencer on SessionController {
   /// le step d'effort que le générateur a posé à `break.endTime` une fois la
   /// phrase de reprise dite, l'horloge de séance gelée d'ici là.
   void _exitBreak() {
+    _traceMoment('breakEnd');
     _breakActive = false;
     _activeBreak = null;
     final resume = _phraseBank?.pickBreakResume(_random);
