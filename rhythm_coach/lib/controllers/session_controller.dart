@@ -460,6 +460,9 @@ class SessionController extends ChangeNotifier {
         quickie: _isQuickie,
       );
 
+  void _traceAppMoment(String name) =>
+      _trace?.moment(name, t: elapsedSeconds, evenIfClosed: true);
+
   void _traceSave() {
     final trace = _trace;
     if (trace != null) _traceStore?.save(trace);
@@ -801,6 +804,7 @@ class SessionController extends ChangeNotifier {
   bool get appInBackground => _appInBackground;
 
   void onAppBackgrounded() {
+    if (!_appInBackground) _traceAppMoment('background');
     _appInBackground = true;
     if (_starting) _backgroundedDuringStart = true;
     _traceSave();
@@ -809,6 +813,8 @@ class SessionController extends ChangeNotifier {
   }
 
   void onAppForegrounded() {
+    _traceAppMoment('foreground');
+    _traceSave();
     _appInBackground = false;
     notifyListeners();
   }

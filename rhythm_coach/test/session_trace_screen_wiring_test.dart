@@ -247,6 +247,48 @@ void main() {
     expect(namesOf(traces.single), ['countdown', 'quit']);
     expect((traces.single['moments'] as List).last['why'], 'dispose');
   });
+
+  testWidgets(
+      'sortie d\'appli pendant le décompte : sortie et retour notés, le '
+      'décompte qui repart, puis le démarrage', (tester) async {
+    await mountWithIntro(tester);
+    await tester.tap(find.text("I'M READY"));
+    await tester.pump(const Duration(seconds: 2));
+    for (final s in [
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+      AppLifecycleState.paused,
+    ]) {
+      tester.binding.handleAppLifecycleStateChanged(s);
+    }
+    await tester.pump(const Duration(seconds: 10));
+    for (final s in [
+      AppLifecycleState.hidden,
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed,
+    ]) {
+      tester.binding.handleAppLifecycleStateChanged(s);
+    }
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(seconds: 1));
+    }
+    for (var i = 0; i < 10; i++) {
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 100)));
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    final traces = await leaveAndRead(tester);
+    expect(traces, hasLength(1));
+    expect(namesOf(traces.single), [
+      'countdown',
+      'background',
+      'foreground',
+      'countdown',
+      'start',
+      'quit'
+    ]);
+    expect(traces.single['steps'], isNotEmpty);
+  });
 }
 
 class _SilentBeepEngine extends BeepEngine {

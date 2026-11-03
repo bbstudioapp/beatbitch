@@ -130,8 +130,9 @@ class SessionTraceRecorder {
     });
   }
 
-  void moment(String name, {required int t, Map<String, dynamic>? data}) {
-    if (_closed) return;
+  void moment(String name,
+      {required int t, Map<String, dynamic>? data, bool evenIfClosed = false}) {
+    if (_closed && !evenIfClosed) return;
     _moments.add(<String, dynamic>{
       'at': _at(),
       't': t,

@@ -458,7 +458,7 @@ void main() {
     await waitUntil(() => ctrl.isPaused);
     await store.flush();
     final trace = await onlyTrace(store);
-    expect(namesOf(trace), ['pause'],
+    expect(namesOf(trace), ['background', 'pause'],
         reason: 'écrite dès le passage en arrière-plan');
     expect(moment(trace, 'pause')['bg'], isTrue);
     await ctrl.stop();
@@ -502,7 +502,9 @@ void main() {
     await ctrl.stop();
     await store.flush();
     final trace = await onlyTrace(store);
-    expect(namesOf(trace), ['pause', 'resume', 'quit']);
+    expect(namesOf(trace), ['pause', 'foreground', 'resume', 'quit'],
+        reason: 'parti en arrière-plan avant le lancement : seul le retour '
+            'est noté');
     expect(moment(trace, 'pause')['bg'], isTrue);
   }, timeout: const Timeout(Duration(seconds: 20)));
 
@@ -1109,6 +1111,194 @@ void main() {
     expect(
         namesOf(await onlyTrace(store)), ['pause', 'resume', 'pause', 'quit']);
   }, timeout: const Timeout(Duration(seconds: 20)));
+
+  group('sorties d\'appli : chaque passage en arrière-plan et chaque retour',
+      () {
+    // L'écran relaie `inactive`, `hidden` puis `paused` au départ, `hidden`
+    // et `inactive` avant `resumed` au retour.
+    void leaveApp(SessionController ctrl) {
+      for (var i = 0; i < 3; i++) {
+        ctrl.onAppBackgrounded();
+      }
+    }
+
+    void backToApp(SessionController ctrl) {
+      ctrl.onAppBackgrounded();
+      ctrl.onAppBackgrounded();
+      ctrl.onAppForegrounded();
+    }
+
+    Future<Map<String, dynamic>> roundTrip(
+      SessionTraceStore store,
+      SessionController ctrl, {
+      required bool Function() inState,
+    }) async {
+      await waitUntil(inState);
+      expect(inState(), isTrue, reason: 'état visé atteint');
+      clock.at(10000);
+      leaveApp(ctrl);
+      clock.at(12500);
+      backToApp(ctrl);
+      expect(inState(), isTrue, reason: 'toujours dans l\'état visé');
+      await store.flush();
+      final trace = await onlyTrace(store);
+      expect(namesOf(trace).where((e) => e == 'background'), hasLength(1));
+      expect(namesOf(trace).where((e) => e == 'foreground'), hasLength(1));
+      expect(moment(trace, 'background')['at'], 10000);
+      expect(moment(trace, 'foreground')['at'], 12500);
+      return trace;
+    }
+
+    test('séance en cours : la sortie, la pause qu\'elle provoque, le retour',
+        () async {
+      final store = storeIn(tmp);
+      final ctrl = build(_jumpSession, store: store);
+      await ctrl.start();
+      final trace = await roundTrip(store, ctrl, inState: () => true);
+      expect(namesOf(trace), ['background', 'pause', 'foreground']);
+      expect(moment(trace, 'pause')['bg'], isTrue);
+      await ctrl.stop();
+      ctrl.dispose();
+    }, timeout: const Timeout(Duration(seconds: 20)));
+
+    test('démarrage pas encore abouti : la pause d\'entrée suit la sortie',
+        () async {
+      final store = storeIn(tmp);
+      final ctrl = build(_jumpSession, store: store);
+      final starting = ctrl.start();
+      clock.at(10000);
+      leaveApp(ctrl);
+      await starting;
+      expect(ctrl.isPaused, isTrue);
+      clock.at(12500);
+      backToApp(ctrl);
+      await ctrl.stop();
+      await store.flush();
+      final trace = await onlyTrace(store);
+      expect(namesOf(trace), ['background', 'pause', 'foreground', 'quit']);
+      expect(moment(trace, 'background')['at'], 10000);
+      expect(moment(trace, 'pause')['bg'], isTrue);
+      expect(moment(trace, 'foreground')['at'], 12500);
+      ctrl.dispose();
+    }, timeout: const Timeout(Duration(seconds: 20)));
+
+    test('séance déjà en pause', () async {
+      final store = storeIn(tmp);
+      final ctrl = build(_jumpSession, store: store);
+      await ctrl.start();
+      await ctrl.pause();
+      final trace = await roundTrip(store, ctrl, inState: () => ctrl.isPaused);
+      expect(namesOf(trace), ['pause', 'background', 'foreground']);
+      await ctrl.stop();
+      ctrl.dispose();
+    }, timeout: const Timeout(Duration(seconds: 20)));
+
+    test('break scripté', () async {
+      final store = storeIn(tmp);
+      final ctrl = build(
+        const Session(
+          id: 'trace-break-long',
+          name: 'trace-break-long',
+          description: '',
+          durationSeconds: 60,
+          defaultMode: SessionMode.rhythm,
+          steps: [
+            SessionStep(time: 0, mode: SessionMode.rhythm, bpm: 80),
+            SessionStep(time: 40, mode: SessionMode.rhythm, bpm: 90),
+          ],
+          breaks: [ScriptedBreak(time: 1, durationSeconds: 30)],
+        ),
+        store: store,
+      );
+      await ctrl.start();
+      final trace =
+          await roundTrip(store, ctrl, inState: () => ctrl.breakActive);
+      expect(namesOf(trace), ['break', 'background', 'pause', 'foreground']);
+      await ctrl.stop();
+      ctrl.dispose();
+    }, timeout: const Timeout(Duration(seconds: 20)));
+
+    test('attente de mise en place', () async {
+      final store = storeIn(tmp);
+      final ctrl = build(_readySession, store: store);
+      await ctrl.start();
+      final trace = await roundTrip(store, ctrl,
+          inState: () => ctrl.awaitingPostureReady);
+      expect(namesOf(trace), ['background', 'pause', 'foreground']);
+      await ctrl.stop();
+      ctrl.dispose();
+    }, timeout: const Timeout(Duration(seconds: 20)));
+
+    test('défi en cours', () async {
+      final store = storeIn(tmp);
+      final ctrl = build(_challengeSession, store: store);
+      await ctrl.start();
+      await waitUntil(() => ctrl.challengePhase == ChallengePhase.breath);
+      ctrl.onChallengeTapGo();
+      final trace = await roundTrip(store, ctrl,
+          inState: () => ctrl.challengePhase == ChallengePhase.live);
+      expect(namesOf(trace),
+          ['challengeStart', 'background', 'pause', 'foreground']);
+      await ctrl.stop();
+      ctrl.dispose();
+    }, timeout: const Timeout(Duration(seconds: 30)));
+
+    test('respiration d\'un craquage', () async {
+      final store = storeIn(tmp);
+      final ctrl = build(_singleSession, store: store);
+      await ctrl.start();
+      final failing = ctrl.triggerFail();
+      final trace = await roundTrip(store, ctrl,
+          inState: () => ctrl.failPhase == FailPhase.breath);
+      expect(namesOf(trace), ['fail', 'background', 'foreground']);
+      await failing;
+      await ctrl.stop();
+      ctrl.dispose();
+    }, timeout: const Timeout(Duration(seconds: 30)));
+
+    test('punition d\'un craquage', () async {
+      final store = storeIn(tmp);
+      final ctrl = build(_singleSession, store: store);
+      await ctrl.start();
+      final failing = ctrl.triggerFail();
+      final trace = await roundTrip(store, ctrl,
+          inState: () => ctrl.failPhase == FailPhase.punishment);
+      expect(
+          namesOf(trace), ['fail', 'punishment', 'background', 'foreground']);
+      await failing;
+      await ctrl.stop();
+      ctrl.dispose();
+    }, timeout: const Timeout(Duration(seconds: 30)));
+
+    test('punition surprise', () async {
+      final store = storeIn(tmp);
+      final ctrl = build(_jumpSession, store: store);
+      await ctrl.start();
+      final punishing =
+          ctrl.debugRunMiniPunishment(_punishments.punishments.single);
+      final trace = await roundTrip(store, ctrl,
+          inState: () => ctrl.failPhase == FailPhase.punishment);
+      expect(namesOf(trace), ['punishment', 'background', 'foreground']);
+      await punishing;
+      await ctrl.stop();
+      ctrl.dispose();
+    }, timeout: const Timeout(Duration(seconds: 30)));
+
+    test('après la fin, écran encore ouvert : notées après « finish »',
+        () async {
+      final store = storeIn(tmp);
+      final ctrl = build(_shortSession, store: store);
+      await ctrl.start();
+      final trace =
+          await roundTrip(store, ctrl, inState: () => ctrl.isFinished);
+      expect(namesOf(trace), ['finish', 'background', 'foreground']);
+      ctrl.dispose();
+      await store.flush();
+      expect(namesOf(await onlyTrace(store)),
+          ['finish', 'background', 'foreground'],
+          reason: 'la fermeture de l\'écran n\'ajoute rien à une trace close');
+    }, timeout: const Timeout(Duration(seconds: 20)));
+  });
 }
 
 class _MuteBeep extends BeepEngine {
