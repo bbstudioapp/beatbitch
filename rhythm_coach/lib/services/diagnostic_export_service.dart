@@ -19,7 +19,6 @@ import 'tts_service.dart';
 class DiagnosticExportOptions {
   final bool includeNicknames;
 
-  /// Null : la section est absente de l'export.
   final List<Map<String, dynamic>>? sessionTraces;
 
   const DiagnosticExportOptions({
