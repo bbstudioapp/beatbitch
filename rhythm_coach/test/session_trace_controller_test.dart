@@ -1021,8 +1021,8 @@ void main() {
   }, timeout: const Timeout(Duration(seconds: 30)));
 
   test(
-      '« JE PEUX PAS » pendant une punition surprise : noté et marqué '
-      'surprise ; la fin ne le compte pas comme craquage', () async {
+      '« JE PEUX PAS » pendant une punition surprise : noté, marqué '
+      'surprise, et compté comme craquage à la fin', () async {
     final store = storeIn(tmp);
     final ctrl = build(_shortSession, store: store);
     await ctrl.start();
@@ -1039,9 +1039,8 @@ void main() {
         moment(trace, 'fail'),
         allOf(containsPair('inPunishment', true),
             containsPair('surprise', true)));
-    expect(moment(trace, 'finish').keys, isNot(contains('fail')),
-        reason: 'seul un « JE PEUX PAS » hors punition fait un craquage '
-            'dans le drapeau de fin ; les moments gardent l\'autre lecture');
+    expect(moment(trace, 'finish')['fail'], isTrue,
+        reason: 'un « JE PEUX PAS » pendant une punition est un craquage');
   }, timeout: const Timeout(Duration(seconds: 30)));
 }
 

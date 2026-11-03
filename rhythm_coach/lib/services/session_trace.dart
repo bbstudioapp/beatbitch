@@ -78,8 +78,7 @@ class SessionTraceRecorder {
   bool get isClosed => _closed;
   bool get hasSteps => _steps.isNotEmpty;
 
-  bool get hasFailOutsidePunishment =>
-      _moments.any((m) => m['e'] == 'fail' && m['inPunishment'] != true);
+  bool get hasFail => _moments.any((m) => m['e'] == 'fail');
 
   bool get lastPunishmentWasSurprise {
     final last = _moments.lastWhere((m) => m['e'] == 'punishment',
