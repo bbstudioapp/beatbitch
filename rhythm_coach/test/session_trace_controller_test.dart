@@ -347,10 +347,11 @@ void main() {
     await ctrl.start();
     final failing = ctrl.triggerFail();
     await waitUntil(() => ctrl.failPhase == FailPhase.punishment);
+    await store.flush();
     ctrl.onAppBackgrounded();
     await store.flush();
     final during = await onlyTrace(store);
-    expect([for (final s in stepsOf(during)) s['src']], contains('failBreath'),
+    expect(namesOf(during), contains('punishment'),
         reason: 'écrite au passage en arrière-plan, flow en cours');
     await failing;
     await waitUntil(() => ctrl.isPaused);
