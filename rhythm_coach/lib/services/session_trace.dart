@@ -119,7 +119,6 @@ class SessionTraceRecorder {
 
   /// Le premier `close` gagne : une sortie après la fin ne la réécrit pas.
   void close(String name, {required int t, Map<String, dynamic>? data}) {
-    if (_closed) return;
     moment(name, t: t, data: data);
     _closed = true;
   }
