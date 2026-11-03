@@ -82,9 +82,9 @@ class SuckleRules extends ModeRules {
       enduranceFactor: 0.04,
     );
     final ballsAllowed = ctx.gen.config.anatomy.hasBalls &&
-        ctx.gen.config.maxDepthIndex >= Position.balls.index &&
-        (ctx.gen.state.unlockedKeys.isEmpty ||
-            ctx.gen.state.unlockedKeys.contains(UnlockKey.suckleBalls));
+        (ctx.gen.state.unlockedKeys.isEmpty
+            ? ctx.gen.config.maxDepthIndex >= Position.balls.index
+            : ctx.gen.state.unlockedKeys.contains(UnlockKey.suckleBalls));
     final to = (ballsAllowed && ctx.gen.rng.nextDouble() < 0.30)
         ? Position.balls
         : Position.head;
