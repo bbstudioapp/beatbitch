@@ -80,8 +80,8 @@ class CapabilityClamps implements CapabilityClampSurface {
     var bestScore = double.negativeInfinity;
     for (final axis in overloadableAxes) {
       final st = profile.stateOf(axis);
-      if (st.comfort == null) continue; // rien de prouvé → rien à pousser
-      if (ceilings.containsKey(axis)) continue; // déjà calé cette séance
+      if (st.comfort == null) continue;
+      if (ceilings.containsKey(axis)) continue;
       if (!includeHand && handAxes.contains(axis)) continue;
       final staleness =
           st.lastSeenSession < 0 ? 0 : (pseudoNow - st.lastSeenSession);
