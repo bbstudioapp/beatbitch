@@ -1,0 +1,678 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:beat_bitch/career/models/challenge.dart';
+import 'package:beat_bitch/controllers/session_controller.dart';
+import 'package:beat_bitch/models/posture.dart';
+import 'package:beat_bitch/models/punishment.dart';
+import 'package:beat_bitch/models/session.dart';
+import 'package:beat_bitch/models/session_music.dart';
+import 'package:beat_bitch/models/session_step.dart';
+import 'package:beat_bitch/services/ambience_engine.dart';
+import 'package:beat_bitch/services/beep_engine.dart';
+import 'package:beat_bitch/services/capability_axis.dart';
+import 'package:beat_bitch/services/music_clock.dart';
+import 'package:beat_bitch/services/music_engine.dart';
+import 'package:beat_bitch/services/punishment_loader.dart';
+import 'package:beat_bitch/services/random_comments_loader.dart';
+import 'package:beat_bitch/services/session_trace.dart';
+import 'package:beat_bitch/services/session_trace_store.dart';
+import 'package:beat_bitch/services/tts_service.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+class _Clock {
+  DateTime now = DateTime.utc(2026, 11, 3, 20);
+  void at(int ms) => now = DateTime.utc(2026, 11, 3, 20).add(
+        Duration(milliseconds: ms),
+      );
+}
+
+const _punishments = PunishmentBundle(
+  failPhrases: ['tu craques'],
+  punishments: [
+    Punishment(
+      id: 'p',
+      name: 'p',
+      durationSeconds: 1,
+      steps: [
+        SessionStep(
+          time: 0,
+          mode: SessionMode.rhythm,
+          from: Position.tip,
+          to: Position.head,
+          bpm: 120,
+        ),
+      ],
+    ),
+  ],
+);
+
+const _jumpSession = Session(
+  id: 'trace-saut',
+  name: 'trace-saut',
+  description: '',
+  durationSeconds: 33,
+  defaultMode: SessionMode.rhythm,
+  steps: [
+    SessionStep(
+        time: 0,
+        mode: SessionMode.rhythm,
+        from: Position.head,
+        to: Position.mid,
+        bpm: 80),
+    SessionStep(
+        time: 30,
+        mode: SessionMode.rhythm,
+        from: Position.mid,
+        to: Position.throat,
+        bpm: 100),
+  ],
+);
+
+const _singleSession = Session(
+  id: 'trace-reprise',
+  name: 'trace-reprise',
+  description: '',
+  durationSeconds: 9,
+  defaultMode: SessionMode.rhythm,
+  steps: [
+    SessionStep(
+        time: 0,
+        mode: SessionMode.rhythm,
+        from: Position.head,
+        to: Position.mid,
+        bpm: 80),
+  ],
+);
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  const ttsChannel = MethodChannel('flutter_tts');
+  const codec = StandardMethodCodec();
+  final spoken = <String>[];
+  const audioChannels = [
+    MethodChannel('xyz.luan/audioplayers.global'),
+    MethodChannel('xyz.luan/audioplayers'),
+  ];
+  const wakelockChannels = [
+    'dev.flutter.pigeon.wakelock_plus_platform_interface.WakelockPlusApi.toggle',
+    'dev.flutter.pigeon.wakelock_plus_platform_interface.WakelockPlusApi'
+        '.isEnabled',
+  ];
+  final messenger =
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+
+  Future<void> pushFromEngine(String method) => messenger.handlePlatformMessage(
+      'flutter_tts', codec.encodeMethodCall(MethodCall(method, true)), (_) {});
+
+  late Directory tmp;
+  late _Clock clock;
+
+  setUp(() {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    SharedPreferences.setMockInitialValues({});
+    spoken.clear();
+    tmp = Directory.systemTemp.createTempSync('trace_ctrl_');
+    clock = _Clock();
+    messenger.setMockMethodCallHandler(ttsChannel, (call) async {
+      switch (call.method) {
+        case 'speak':
+          spoken.add('${call.arguments}');
+          unawaited(pushFromEngine('speak.onStart'));
+          Timer(const Duration(milliseconds: 40),
+              () => pushFromEngine('speak.onComplete'));
+          return 1;
+        case 'stop':
+          unawaited(pushFromEngine('speak.onCancel'));
+          return 1;
+        case 'getVoices':
+          return <dynamic>[];
+        default:
+          return 1;
+      }
+    });
+    for (final c in audioChannels) {
+      messenger.setMockMethodCallHandler(c, (call) async => null);
+    }
+    for (final name in wakelockChannels) {
+      messenger.setMockMessageHandler(name,
+          (_) async => const StandardMessageCodec().encodeMessage([null]));
+    }
+  });
+
+  tearDown(() {
+    debugDefaultTargetPlatformOverride = null;
+    messenger.setMockMethodCallHandler(ttsChannel, null);
+    for (final c in audioChannels) {
+      messenger.setMockMethodCallHandler(c, null);
+    }
+    for (final name in wakelockChannels) {
+      messenger.setMockMessageHandler(name, null);
+    }
+    tmp.deleteSync(recursive: true);
+  });
+
+  SessionTraceStore storeIn(Directory dir) =>
+      SessionTraceStore(baseDir: () async => dir, now: () => clock.now);
+
+  SessionController build(
+    Session session, {
+    SessionTraceStore? store,
+    BeepEngine? beep,
+    SessionTraceOrigin origin = SessionTraceOrigin.library,
+    String? coach,
+    int level = 0,
+  }) =>
+      SessionController(
+        staminaProfile: List<double>.filled(120, 100),
+        session: session,
+        tts: TtsService(),
+        beep: beep ?? BeepEngine(),
+        ambience: _SilentAmbienceEngine(),
+        punishmentBundle: _punishments,
+        randomComments: const RandomCommentsBundle(
+          comments: [],
+          minIntervalSeconds: 999,
+          maxIntervalSeconds: 999,
+          scriptedCooldownSeconds: 4,
+        ),
+        coachTag: coach,
+        careerLevel: level,
+        traceStore: store,
+        traceOrigin: origin,
+      );
+
+  Future<void> waitUntil(bool Function() done,
+      {Duration timeout = const Duration(seconds: 20)}) async {
+    final deadline = DateTime.now().add(timeout);
+    while (!done() && DateTime.now().isBefore(deadline)) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+  }
+
+  Future<Map<String, dynamic>> onlyTrace(SessionTraceStore store) async {
+    final all = await store.readAll();
+    expect(all, hasLength(1));
+    return all.single;
+  }
+
+  List<Map<String, dynamic>> stepsOf(Map<String, dynamic> trace) =>
+      (trace['steps'] as List).cast<Map<String, dynamic>>();
+  List<Map<String, dynamic>> momentsOf(Map<String, dynamic> trace) =>
+      (trace['moments'] as List).cast<Map<String, dynamic>>();
+  List<String> namesOf(Map<String, dynamic> trace) =>
+      [for (final m in momentsOf(trace)) m['e'] as String];
+  Map<String, dynamic> moment(Map<String, dynamic> trace, String name) =>
+      momentsOf(trace).firstWhere((m) => m['e'] == name);
+
+  test(
+      'séance carrière avec « JE PEUX PAS » : pause, reprise, craquage, '
+      'punition et fin à leur instant, consignes jouées dans l\'ordre vécu',
+      () async {
+    final store = storeIn(tmp);
+    final ctrl = build(_jumpSession,
+        store: store,
+        origin: const SessionTraceOrigin(SessionTraceKind.career),
+        coach: 'lilith',
+        level: 3);
+    await ctrl.start();
+    clock.at(2000);
+    await ctrl.pause();
+    clock.at(5000);
+    await ctrl.resume();
+    clock.at(9500);
+    await ctrl.triggerFail();
+    clock.at(20000);
+    await waitUntil(() => ctrl.isFinished);
+    expect(ctrl.isFinished, isTrue);
+    await store.flush();
+
+    final trace = await onlyTrace(store);
+    expect(trace['v'], SessionTraceRecorder.formatVersion);
+    expect(trace['kind'], 'career');
+    expect(trace['coach'], 'lilith');
+    expect(trace['level'], 3);
+    expect(namesOf(trace),
+        ['pause', 'resume', 'fail', 'punishment', 'punishmentEnd', 'finish']);
+    expect(moment(trace, 'pause')['at'], 2000);
+    expect(moment(trace, 'resume')['at'], 5000);
+    expect(moment(trace, 'fail')['at'], 9500);
+    expect(moment(trace, 'punishment')['id'], 'p');
+    expect(moment(trace, 'finish')['at'], 20000);
+    expect(moment(trace, 'finish')['fail'], isTrue);
+
+    final steps = stepsOf(trace);
+    expect([for (final s in steps) s['src']],
+        ['main', 'failBreath', 'punishment', 'main']);
+    expect(steps[0]['at'], 0);
+    expect(steps[0]['mode'], 'rhythm');
+    expect(steps[0]['from'], 'head');
+    expect(steps[0]['to'], 'mid');
+    expect(steps[0]['bpm'], 80);
+    expect(steps[1]['mode'], 'breath');
+    expect(steps[1]['at'], 9500);
+    expect(steps[2]['bpm'], 120);
+    expect(steps[3]['t'], 30, reason: 'saut à la section suivante');
+    expect(steps[3]['bpm'], 100);
+  }, timeout: const Timeout(Duration(seconds: 40)));
+
+  test(
+      'séance quittée : la sortie est datée et close la trace ; un écran '
+      'fermé sans sortie la close aussi', () async {
+    final store = storeIn(tmp);
+    final quitted = build(_jumpSession, store: store);
+    await quitted.start();
+    clock.at(7250);
+    await quitted.stop();
+    quitted.dispose();
+
+    clock.at(60000);
+    final closedByScreen = build(_jumpSession, store: store);
+    await closedByScreen.start();
+    clock.at(63000);
+    closedByScreen.dispose();
+    await store.flush();
+
+    final all = await store.readAll();
+    expect(all, hasLength(2));
+    expect(namesOf(all[0]), ['quit'],
+        reason: 'le dispose après la sortie n\'ajoute rien');
+    expect(moment(all[0], 'quit')['at'], 7250);
+    expect(moment(all[0], 'quit').containsKey('why'), isFalse);
+    expect(namesOf(all[1]), ['quit']);
+    expect(moment(all[1], 'quit')['at'], 3000);
+    expect(moment(all[1], 'quit')['why'], 'dispose');
+  }, timeout: const Timeout(Duration(seconds: 20)));
+
+  test(
+      'reprise de la boucle après un craquage sans section suivante : '
+      'notée « restore »', () async {
+    final store = storeIn(tmp);
+    final ctrl = build(_singleSession, store: store);
+    await ctrl.start();
+    await ctrl.triggerFail();
+    await ctrl.stop();
+    await store.flush();
+    final trace = await onlyTrace(store);
+    expect([for (final s in stepsOf(trace)) s['src']],
+        ['main', 'failBreath', 'punishment', 'restore']);
+    expect(stepsOf(trace).last['bpm'], 80);
+  }, timeout: const Timeout(Duration(seconds: 30)));
+
+  test('punition surprise : notée comme telle, jamais comme un craquage',
+      () async {
+    final store = storeIn(tmp);
+    final ctrl = build(_jumpSession, store: store);
+    await ctrl.start();
+    await ctrl.debugRunMiniPunishment(_punishments.punishments.single);
+    await ctrl.stop();
+    await store.flush();
+    final trace = await onlyTrace(store);
+    expect(namesOf(trace), ['punishment', 'punishmentEnd', 'quit']);
+    expect(moment(trace, 'punishment')['surprise'], isTrue);
+    expect(stepsOf(trace)[1]['src'], 'punishment');
+  }, timeout: const Timeout(Duration(seconds: 20)));
+
+  test(
+      'arrière-plan : la pause est marquée et la trace écrite sans attendre '
+      'la fin', () async {
+    final store = storeIn(tmp);
+    final ctrl = build(_jumpSession, store: store);
+    await ctrl.start();
+    clock.at(4000);
+    ctrl.onAppBackgrounded();
+    await waitUntil(() => ctrl.isPaused);
+    await store.flush();
+    final trace = await onlyTrace(store);
+    expect(namesOf(trace), ['pause'],
+        reason: 'écrite dès le passage en arrière-plan');
+    expect(moment(trace, 'pause')['bg'], isTrue);
+    await ctrl.stop();
+    await store.flush();
+  }, timeout: const Timeout(Duration(seconds: 20)));
+
+  test(
+      'Utilise-moi : montée, consignes marquées, craquage qui y met fin '
+      'et retour à la séance normale', () async {
+    final store = storeIn(tmp);
+    final ctrl = build(_jumpSession, store: store);
+    ctrl.onUseMeEnded = (_) async => _singleSession;
+    await ctrl.start();
+    await ctrl.requestUpgrade(
+      insistentBeg: const SessionStep(
+          time: 0, mode: SessionMode.beg, from: Position.tip, duration: 1),
+      upcomingSession: _singleSession,
+      useMe: true,
+    );
+    await ctrl.triggerFail();
+    await ctrl.stop();
+    await store.flush();
+    final trace = await onlyTrace(store);
+    expect(
+        namesOf(trace),
+        containsAllInOrder(
+            ['upgrade', 'fail', 'useMeEnd', 'punishment', 'resumeNormal']));
+    expect(moment(trace, 'upgrade')['useMe'], isTrue);
+    expect(stepsOf(trace).where((s) => s['useMe'] == true), isNotEmpty);
+  }, timeout: const Timeout(Duration(seconds: 30)));
+
+  test('régénération après défi : notée', () async {
+    final store = storeIn(tmp);
+    final ctrl = build(_jumpSession, store: store);
+    await ctrl.start();
+    await ctrl.requestPostChallengeRegen(upcomingSession: _singleSession);
+    await ctrl.stop();
+    await store.flush();
+    expect(namesOf(await onlyTrace(store)), ['regen', 'quit']);
+  }, timeout: const Timeout(Duration(seconds: 20)));
+
+  test('break scripté et changement de posture : notés', () async {
+    final store = storeIn(tmp);
+    final ctrl = build(
+      const Session(
+        id: 'trace-break',
+        name: 'trace-break',
+        description: '',
+        durationSeconds: 60,
+        defaultMode: SessionMode.rhythm,
+        steps: [
+          SessionStep(time: 0, mode: SessionMode.rhythm, bpm: 80),
+          SessionStep(time: 2, mode: SessionMode.rhythm, bpm: 90),
+          SessionStep(time: 3, mode: SessionMode.rhythm, bpm: 95),
+        ],
+        breaks: [ScriptedBreak(time: 1, durationSeconds: 1)],
+        postureChanges: [PostureChange(time: 3, pose: Posture.kneeling)],
+      ),
+      store: store,
+    );
+    await ctrl.start();
+    await waitUntil(() => ctrl.awaitingPostureReady);
+    await ctrl.stop();
+    await store.flush();
+    final trace = await onlyTrace(store);
+    expect(
+        namesOf(trace), containsAllInOrder(['break', 'breakEnd', 'posture']));
+    expect(moment(trace, 'posture')['pose'], 'kneeling');
+  }, timeout: const Timeout(Duration(seconds: 20)));
+
+  test(
+      'défi lancé puis abandonné : lancement, issue, segments et souffle '
+      'post-défi', () async {
+    final store = storeIn(tmp);
+    final ctrl = build(
+      const Session(
+        id: 'trace-defi',
+        name: 'trace-defi',
+        description: '',
+        durationSeconds: 120,
+        defaultMode: SessionMode.rhythm,
+        steps: [
+          SessionStep(
+              time: 0,
+              mode: SessionMode.rhythm,
+              from: Position.head,
+              to: Position.mid,
+              bpm: 40,
+              duration: 3),
+          SessionStep(time: 3, mode: SessionMode.breath, duration: 13),
+          SessionStep(
+              time: 21,
+              mode: SessionMode.rhythm,
+              from: Position.mid,
+              to: Position.full,
+              bpm: 50,
+              duration: 99),
+        ],
+        challenges: [
+          Challenge(
+            axis: CapabilityAxis.noswallowStreak,
+            kind: ChallengeAxisKind.duration,
+            targetThreshold: 40,
+            mode: SessionMode.beg,
+            comfortAtCalibration: 30.0,
+          ),
+        ],
+        challengeTriggerTimes: [3],
+      ),
+      store: store,
+    );
+    await ctrl.start();
+    await waitUntil(() => ctrl.challengePhase == ChallengePhase.breath);
+    ctrl.onChallengeTapGo();
+    await waitUntil(() => ctrl.challengePhase == ChallengePhase.live);
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    ctrl.onChallengeTapStop();
+    await waitUntil(() => ctrl.challengePhase == ChallengePhase.ended);
+    await ctrl.stop();
+    await store.flush();
+    final trace = await onlyTrace(store);
+    const axis = 'noswallow.streak';
+    expect(trace['challenges'], [
+      {'axis': axis, 'target': 40, 't': 3}
+    ]);
+    expect(moment(trace, 'challengeStart')['axis'], axis);
+    expect(moment(trace, 'challengeEnd'),
+        allOf(containsPair('axis', axis), containsPair('outcome', 'fail')));
+    final sources = [for (final s in stepsOf(trace)) s['src']];
+    expect(sources, containsAllInOrder(['challenge', 'challengeBreath']));
+  }, timeout: const Timeout(Duration(seconds: 30)));
+
+  test(
+      'la profondeur notée est celle que le moteur a tirée, pas celle du '
+      'script', () async {
+    final store = storeIn(tmp);
+    final ctrl = build(
+      const Session(
+        id: 'trace-tirage',
+        name: 'trace-tirage',
+        description: '',
+        durationSeconds: 60,
+        defaultMode: SessionMode.rhythm,
+        steps: [
+          SessionStep(
+              time: 0,
+              mode: SessionMode.rhythm,
+              from: Position.throat,
+              to: Position.throat,
+              bpm: 80),
+        ],
+      ),
+      store: store,
+    );
+    await ctrl.start();
+    await ctrl.stop();
+    await store.flush();
+    final step = stepsOf(await onlyTrace(store)).single;
+    expect(step['to'], 'throat');
+    expect(['tip', 'head', 'mid'], contains(step['from']),
+        reason: 'à from == to, le moteur tire un départ moins profond');
+  }, timeout: const Timeout(Duration(seconds: 20)));
+
+  test('séance musicale : craquage, respiration et reprise du morceau notés',
+      () async {
+    final store = storeIn(tmp);
+    final port = _Port();
+    final ctrl = SessionController(
+      session: const Session(
+        id: 'trace-musique',
+        name: 'trace-musique',
+        description: '',
+        durationSeconds: 100,
+        defaultMode: SessionMode.rhythm,
+        steps: [
+          SessionStep(
+              time: 0,
+              mode: SessionMode.rhythm,
+              from: Position.tip,
+              to: Position.head,
+              bpm: 61),
+        ],
+        music: SessionMusic(
+          asset: 'audio/music/test_track.mp3',
+          bpm: 121.96,
+          firstBeatSeconds: 16.934,
+        ),
+      ),
+      tts: TtsService(),
+      beep: BeepEngine(),
+      ambience: _SilentAmbienceEngine(),
+      punishmentBundle: _punishments,
+      randomComments: const RandomCommentsBundle(
+        comments: [],
+        minIntervalSeconds: 999,
+        maxIntervalSeconds: 999,
+        scriptedCooldownSeconds: 4,
+      ),
+      music:
+          MusicEngine(port: port, clock: MusicClock(now: () => Duration.zero)),
+      traceStore: store,
+    );
+    Future<void> at(double seconds) async {
+      port.seek(Duration(milliseconds: (seconds * 1000).round()));
+      await Future<void>.delayed(Duration.zero);
+      ctrl.debugTick();
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+
+    await ctrl.start();
+    await at(1);
+    await ctrl.triggerFail();
+    await at(30);
+    await ctrl.stop();
+    await store.flush();
+    final trace = await onlyTrace(store);
+    expect(trace['music'], 'audio/music/test_track.mp3');
+    expect(namesOf(trace), ['fail', 'quit']);
+    expect([for (final s in stepsOf(trace)) s['src']],
+        ['main', 'failBreath', 'restore']);
+    expect(stepsOf(trace).last['bpm'], 61);
+  }, timeout: const Timeout(Duration(seconds: 20)));
+
+  test('une écriture qui échoue ne casse ni la séance ni la suivante',
+      () async {
+    final blocker = File('${tmp.path}/bloque')..writeAsStringSync('x');
+    final store = SessionTraceStore(
+        baseDir: () async => Directory('${blocker.path}/sous'),
+        now: () => clock.now);
+    final first = build(_singleSession, store: store);
+    await first.start();
+    await first.triggerFail();
+    await waitUntil(() => first.isFinished);
+    expect(first.isFinished, isTrue);
+    expect(first.hadFailThisSession, isTrue);
+    await store.flush();
+    expect(await store.readAll(), isEmpty);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getInt('stats.sessions_completed'), 1);
+
+    blocker.deleteSync();
+    clock.at(60000);
+    final second = build(_jumpSession, store: store);
+    await second.start();
+    await second.stop();
+    await store.flush();
+    final traces = await store.readAll();
+    expect(traces, hasLength(1));
+    expect(namesOf(traces.single), ['quit']);
+  }, timeout: const Timeout(Duration(seconds: 40)));
+
+  test(
+      'rien ne change dans le jeu : consignes jouées, phrases et profil '
+      'identiques avec et sans enregistreur', () async {
+    Future<(List<String>, List<String>, Map<String, Object?>)> play(
+        SessionTraceStore? store) async {
+      SharedPreferences.setMockInitialValues({});
+      spoken.clear();
+      final beep = _SpyBeep();
+      final ctrl = build(_singleSession, store: store, beep: beep);
+      await ctrl.start();
+      await ctrl.pause();
+      await ctrl.resume();
+      await ctrl.triggerFail();
+      await waitUntil(() => ctrl.isFinished);
+      expect(ctrl.isFinished, isTrue);
+      await store?.flush();
+      final prefs = await SharedPreferences.getInstance();
+      // Comptés sur l'horloge murale : varient d'une passe à l'autre.
+      const wallClockCounters = {'stats.total_seconds', 'stats.throatfucks'};
+      final profile = {
+        for (final k in prefs.getKeys())
+          if (!wallClockCounters.contains(k)) k: prefs.get(k),
+      };
+      ctrl.dispose();
+      return (beep.played, List<String>.of(spoken), profile);
+    }
+
+    final without = await play(null);
+    final store = storeIn(tmp);
+    final withTrace = await play(store);
+    expect(withTrace.$1, without.$1);
+    expect(withTrace.$2, without.$2);
+    expect(withTrace.$3, without.$3);
+    expect(withTrace.$1, isNotEmpty);
+    final traces = await store.readAll();
+    expect(traces, hasLength(1),
+        reason: 'témoin : l\'enregistreur a bien tourné');
+    expect(stepsOf(traces.single), hasLength(withTrace.$1.length));
+  }, timeout: const Timeout(Duration(seconds: 60)));
+}
+
+class _SpyBeep extends BeepEngine {
+  final List<String> played = [];
+
+  @override
+  Future<void> applyStep(SessionStep step, SessionMode sessionMode) {
+    final applying = super.applyStep(step, sessionMode);
+    if (!step.isTextOnly) {
+      played.add('${currentMode.name} ${currentFrom.name} '
+          '${currentTo?.name} $currentBpm');
+    }
+    return applying;
+  }
+}
+
+class _Port implements MusicPlayerPort {
+  final _positions = StreamController<Duration>.broadcast();
+  final _completed = StreamController<void>.broadcast();
+  Duration _audio = Duration.zero;
+
+  void seek(Duration to) {
+    _audio = to;
+    _positions.add(to);
+  }
+
+  @override
+  Stream<Duration> get positions => _positions.stream;
+  @override
+  Stream<void> get completions => _completed.stream;
+  @override
+  Future<void> load(String asset, {required double volume}) async {}
+  @override
+  Future<void> play() async =>
+      Timer(Duration.zero, () => _positions.add(_audio));
+  @override
+  Future<void> pause() async {}
+  @override
+  Future<void> stop() async {}
+  @override
+  Future<void> dispose() async {}
+}
+
+class _SilentAmbienceEngine extends AmbienceEngine {
+  @override
+  Future<void> play(String? assetPath) async {}
+  @override
+  Future<void> playForMode(SessionMode mode, {Position? depth}) async {}
+  @override
+  Future<void> pause() async {}
+  @override
+  Future<void> resume() async {}
+  @override
+  Future<void> stop() async {}
+  @override
+  Future<void> dispose() async {}
+}
