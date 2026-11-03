@@ -22,6 +22,7 @@ class SessionTraceStore {
   Future<void> _tail = Future<void>.value();
   final Set<SessionTraceRecorder> _queued = {};
   int _seq = 0;
+  bool _swept = false;
 
   SessionTraceStore._inert() : _now = DateTime.now;
 
@@ -50,6 +51,7 @@ class SessionTraceStore {
     _now = now;
     _tail = Future<void>.value();
     _queued.clear();
+    _swept = false;
   }
 
   @visibleForTesting
@@ -58,6 +60,7 @@ class SessionTraceStore {
     _now = DateTime.now;
     _tail = Future<void>.value();
     _queued.clear();
+    _swept = false;
   }
 
   SessionTraceRecorder? begin({
@@ -87,8 +90,7 @@ class SessionTraceStore {
     _tail = _tail.then((_) => _write(trace));
   }
 
-  /// Attend que les écritures déjà demandées soient faites (ou abandonnées).
-  Future<void> flush() => _tail;
+  Future<void> flush() => _tail.timeout(_writeTimeout, onTimeout: () {});
 
   Future<void> _write(SessionTraceRecorder trace) async {
     _queued.remove(trace);
@@ -101,13 +103,12 @@ class SessionTraceStore {
 
   Future<void> _writeUnbounded(SessionTraceRecorder trace) async {
     final dir = await _dir();
-    final isNew = trace.fileName == null;
     final name = trace.fileName ??= _fileName(trace.startedAt);
     final payload = jsonEncode(trace.toJson());
     final tmp = File('${dir.path}/$name.tmp');
     await tmp.writeAsString(payload, flush: true);
     await tmp.rename('${dir.path}/$name');
-    if (isNew) await _prune(dir);
+    await _prune(dir);
   }
 
   String _fileName(DateTime startedAt) {
@@ -120,7 +121,23 @@ class SessionTraceStore {
     final base = await _baseDir!();
     final dir = Directory('${base.path}/$_subdir');
     await dir.create(recursive: true);
+    if (!_swept) {
+      _swept = true;
+      await _deleteLeftovers(dir);
+    }
     return dir;
+  }
+
+  /// Une seule fois : plus tard, un `.tmp` peut être celui d'une écriture en
+  /// cours.
+  Future<void> _deleteLeftovers(Directory dir) async {
+    try {
+      await for (final e in dir.list()) {
+        if (e is File && e.path.endsWith('.json.tmp')) await e.delete();
+      }
+    } catch (e) {
+      debugPrint('[SessionTraceStore] reste d\'écriture non effacé : $e');
+    }
   }
 
   Future<List<File>> _files(Directory dir) async {

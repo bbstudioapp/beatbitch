@@ -119,6 +119,55 @@ void main() {
     });
   });
 
+  test('flush rend la main en 5 s au plus, même derrière un disque muet', () {
+    fakeAsync((async) {
+      final s = SessionTraceStore(
+          baseDir: () => Completer<Directory>().future, now: () => now);
+      s.save(played(s, 80));
+      s.save(played(s, 90));
+      var flushed = false;
+      s.flush().then((_) => flushed = true);
+      async.elapse(const Duration(milliseconds: 4900));
+      expect(flushed, isFalse);
+      async.elapse(const Duration(milliseconds: 200));
+      expect(flushed, isTrue);
+    });
+  });
+
+  test(
+      'un .json.tmp laissé par une écriture interrompue est effacé à la '
+      'première ouverture du dossier', () async {
+    final dir = Directory('${tmp.path}/session_traces')..createSync();
+    File('${dir.path}/000000000000001-000.json.tmp').writeAsStringSync('{cou');
+    File('${dir.path}/000000000000002-000.json').writeAsStringSync('{}');
+    expect(await store().readAll(), hasLength(1));
+    expect(dir.listSync().map((e) => e.path),
+        ['${dir.path}/000000000000002-000.json']);
+  });
+
+  test('élagage aussi quand la première écriture d\'une trace a échoué',
+      () async {
+    final dir = Directory('${tmp.path}/session_traces')..createSync();
+    for (var i = 0; i < SessionTraceStore.maxSessions; i++) {
+      File('${dir.path}/${(1000 + i).toString().padLeft(15, '0')}-000.json')
+          .writeAsStringSync('{}');
+    }
+    final s = store();
+    final r = played(s, 80);
+    Process.runSync('chmod', ['555', dir.path]);
+    addTearDown(() => Process.runSync('chmod', ['755', dir.path]));
+    s.save(r);
+    await s.flush();
+    expect(dir.listSync().whereType<File>().map((f) => f.path),
+        everyElement(isNot(contains('-000.json.tmp'))));
+    Process.runSync('chmod', ['755', dir.path]);
+    r.moment('pause', t: 1);
+    s.save(r);
+    await s.flush();
+    expect(dir.listSync().where((e) => e.path.endsWith('.json')),
+        hasLength(SessionTraceStore.maxSessions));
+  }, skip: Platform.isWindows);
+
   test('un fichier illisible est sauté, les autres relus', () async {
     final s = store();
     s.save(played(s, 80));
