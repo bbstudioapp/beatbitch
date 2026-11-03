@@ -41,17 +41,23 @@ class SessionTraceStore {
     _baseDir = getApplicationSupportDirectory;
   }
 
+  /// La file repart à vide : un test `testWidgets` laisse la sienne
+  /// suspendue dans sa zone simulée, qui ne tourne plus.
   @visibleForTesting
   void debugEnable(Future<Directory> Function() baseDir,
       {DateTime Function() now = DateTime.now}) {
     _baseDir = baseDir;
     _now = now;
+    _tail = Future<void>.value();
+    _queued.clear();
   }
 
   @visibleForTesting
   void debugDisable() {
     _baseDir = null;
     _now = DateTime.now;
+    _tail = Future<void>.value();
+    _queued.clear();
   }
 
   SessionTraceRecorder? begin({

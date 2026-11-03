@@ -1,0 +1,166 @@
+import 'dart:io';
+
+import 'package:beat_bitch/models/session.dart';
+import 'package:beat_bitch/models/session_step.dart';
+import 'package:beat_bitch/services/diagnostic_export_service.dart';
+import 'package:beat_bitch/services/diagnostic_import_service.dart';
+import 'package:beat_bitch/services/session_trace.dart';
+import 'package:beat_bitch/services/session_trace_store.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:package_info_plus/package_info_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+const _session = Session(
+  id: 's',
+  name: 's',
+  description: '',
+  durationSeconds: 60,
+  defaultMode: SessionMode.rhythm,
+  steps: [],
+);
+
+void main() {
+  late Directory tmp;
+  late DateTime now;
+
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    tmp = Directory.systemTemp.createTempSync('trace_store_');
+    now = DateTime.utc(2026, 11, 3, 20);
+  });
+
+  tearDown(() => tmp.deleteSync(recursive: true));
+
+  SessionTraceStore store() =>
+      SessionTraceStore(baseDir: () async => tmp, now: () => now);
+
+  SessionTraceRecorder played(SessionTraceStore s, int bpm) {
+    final r = s.begin(origin: SessionTraceOrigin.library, session: _session)!;
+    r.step(
+      source: SessionTraceSource.main,
+      t: 0,
+      mode: SessionMode.rhythm,
+      from: Position.head,
+      bpm: bpm,
+    );
+    return r;
+  }
+
+  test(
+      'fenêtre glissante : les 100 dernières séances, les plus anciennes '
+      'effacées', () async {
+    final s = store();
+    for (var i = 0; i < 105; i++) {
+      now = now.add(const Duration(minutes: 1));
+      s.save(played(s, 60 + i));
+    }
+    await s.flush();
+    final all = await s.readAll();
+    expect(all, hasLength(SessionTraceStore.maxSessions));
+    expect(all.first['steps'][0]['bpm'], 65);
+    expect(all.last['steps'][0]['bpm'], 164);
+  });
+
+  test(
+      'une trace réécrite garde son fichier ; une trace sans consigne '
+      'n\'est pas écrite', () async {
+    final s = store();
+    final r = played(s, 80);
+    s.save(r);
+    r.moment('pause', t: 1);
+    s.save(r);
+    s.save(s.begin(origin: SessionTraceOrigin.library, session: _session)!);
+    await s.flush();
+    final all = await s.readAll();
+    expect(all, hasLength(1));
+    expect((all.single['moments'] as List).single['e'], 'pause');
+  });
+
+  test('un fichier illisible est sauté, les autres relus', () async {
+    final s = store();
+    s.save(played(s, 80));
+    await s.flush();
+    File('${tmp.path}/session_traces/000000000000001-000.json')
+        .writeAsStringSync('{coupé');
+    expect(await s.readAll(), hasLength(1));
+  });
+
+  test('magasin inerte tant qu\'il n\'est pas activé : aucun enregistreur',
+      () async {
+    expect(SessionTraceStore.instance.isEnabled, isFalse);
+    expect(
+        SessionTraceStore.instance
+            .begin(origin: SessionTraceOrigin.library, session: _session),
+        isNull);
+    expect(await SessionTraceStore.instance.readAll(), isEmpty);
+  });
+
+  group('export du profil', () {
+    DiagnosticExportService exporter(SharedPreferences prefs) =>
+        DiagnosticExportService(
+          prefs: prefs,
+          packageInfo: PackageInfo(
+              appName: 'a',
+              packageName: 'p',
+              version: '0.7.1',
+              buildNumber: '1'),
+          platform: 'android',
+          locale: 'fr',
+          exportedAt: now,
+        );
+
+    test('sans la case : aucune trace dans l\'export', () async {
+      final prefs = await SharedPreferences.getInstance();
+      final payload =
+          exporter(prefs).buildPayload(const DiagnosticExportOptions());
+      expect(payload.containsKey('sessionTraces'), isFalse);
+      expect(exporter(prefs).buildJson(const DiagnosticExportOptions()),
+          isNot(contains('"steps"')));
+    });
+
+    test('avec la case : les déroulés, versionnés, couverts par l\'intégrité',
+        () async {
+      final s = store();
+      s.save(played(s, 80));
+      final traces = await s.readAll();
+      final prefs = await SharedPreferences.getInstance();
+      final payload = exporter(prefs)
+          .buildPayload(DiagnosticExportOptions(sessionTraces: traces));
+      expect(payload['sessionTraces'], {
+        'v': SessionTraceRecorder.formatVersion,
+        'sessions': traces,
+      });
+      expect(DiagnosticExportService.verifyIntegrity(payload), isTrue);
+    });
+  });
+
+  group('import de debug', () {
+    test('relit les traces de l\'export qui en porte', () async {
+      final source = store();
+      source.save(played(source, 80));
+      now = now.add(const Duration(hours: 1));
+      source.save(played(source, 90));
+      final exported = await source.readAll();
+
+      final target = Directory('${tmp.path}/cible')..createSync();
+      final dest = SessionTraceStore(baseDir: () async => target);
+      dest.save(played(dest, 140));
+      await dest.flush();
+      final prefs = await SharedPreferences.getInstance();
+      await DiagnosticImportService(prefs, traces: dest).apply({
+        'sessionTraces': {'v': 1, 'sessions': exported},
+      });
+      expect(await dest.readAll(), exported);
+    });
+
+    test('un export sans traces laisse celles du téléphone', () async {
+      final s = store();
+      s.save(played(s, 80));
+      await s.flush();
+      final before = await s.readAll();
+      final prefs = await SharedPreferences.getInstance();
+      await DiagnosticImportService(prefs, traces: s).apply({});
+      expect(await s.readAll(), before);
+    });
+  });
+}
