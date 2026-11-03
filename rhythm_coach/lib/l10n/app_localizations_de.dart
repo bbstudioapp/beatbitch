@@ -479,6 +479,14 @@ class AppLocalizationsDe extends AppLocalizations {
       'Standardmäßig aus — sie können einen echten Vornamen enthalten.';
 
   @override
+  String get profileDiagnosticIncludeSessionTraces =>
+      'Session-Details anhängen';
+
+  @override
+  String get profileDiagnosticIncludeSessionTracesSubtitle =>
+      'Standardmäßig aus — der Ablauf deiner letzten 100 Sessions: Anweisungen, Pausen, „ICH KANN NICHT“, Abbrüche.';
+
+  @override
   String get profileDiagnosticShareButton => 'Teilen';
 
   @override

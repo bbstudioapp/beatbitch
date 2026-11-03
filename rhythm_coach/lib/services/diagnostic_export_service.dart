@@ -13,12 +13,19 @@ import 'diagnostic_export_integrity.dart';
 import 'locale_service.dart';
 import 'profile_reconciliation.dart';
 import 'proven_depth_reconciliation.dart';
+import 'session_trace.dart';
 import 'tts_service.dart';
 
 class DiagnosticExportOptions {
   final bool includeNicknames;
 
-  const DiagnosticExportOptions({this.includeNicknames = false});
+  /// Null : la section est absente de l'export.
+  final List<Map<String, dynamic>>? sessionTraces;
+
+  const DiagnosticExportOptions({
+    this.includeNicknames = false,
+    this.sessionTraces,
+  });
 }
 
 class DiagnosticExportService {
@@ -92,6 +99,11 @@ class DiagnosticExportService {
       'anatomy': _anatomy(),
       'voice': _voice(),
       if (options.includeNicknames) 'nicknames': _nicknames(),
+      if (options.sessionTraces != null)
+        'sessionTraces': <String, dynamic>{
+          'v': SessionTraceRecorder.formatVersion,
+          'sessions': options.sessionTraces,
+        },
       'surprise': _surprise(),
       'settings': _settings(),
       'savedSessions': _savedSessions(),

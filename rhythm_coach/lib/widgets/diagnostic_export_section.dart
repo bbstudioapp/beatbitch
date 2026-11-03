@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../l10n/app_localizations.dart';
 import '../services/diagnostic_export_service.dart';
+import '../services/session_trace_store.dart';
 import '../theme/app_theme.dart';
 import 'export_delivery.dart';
 
@@ -89,6 +90,7 @@ class _ExportConfirmSheet extends StatefulWidget {
 
 class _ExportConfirmSheetState extends State<_ExportConfirmSheet> {
   bool _includeNicknames = false;
+  bool _includeSessionTraces = false;
   bool _running = false;
 
   Future<void> _doExport() async {
@@ -99,8 +101,13 @@ class _ExportConfirmSheetState extends State<_ExportConfirmSheet> {
     final navigator = Navigator.of(context);
     try {
       final svc = await DiagnosticExportService.create();
-      final options =
-          DiagnosticExportOptions(includeNicknames: _includeNicknames);
+      final traces = _includeSessionTraces
+          ? await SessionTraceStore.instance.readAll()
+          : null;
+      final options = DiagnosticExportOptions(
+        includeNicknames: _includeNicknames,
+        sessionTraces: traces,
+      );
       final raw = svc.buildJson(options);
       final filename = svc.defaultFilename();
       final bytes = Uint8List.fromList(utf8.encode(raw));
@@ -142,7 +149,7 @@ class _ExportConfirmSheetState extends State<_ExportConfirmSheet> {
     final t = AppLocalizations.of(context);
     final shareLabel = exportDeliveryButtonLabel(context);
     return SafeArea(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -204,6 +211,28 @@ class _ExportConfirmSheetState extends State<_ExportConfirmSheet> {
                   ? null
                   : (v) => setState(() => _includeNicknames = v),
             ),
+            if (SessionTraceStore.isSupported)
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(
+                  t.profileDiagnosticIncludeSessionTraces,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    color: AppTheme.textPrimary,
+                  ),
+                ),
+                subtitle: Text(
+                  t.profileDiagnosticIncludeSessionTracesSubtitle,
+                  style: const TextStyle(
+                    fontSize: 11,
+                    color: AppTheme.textMuted,
+                  ),
+                ),
+                value: _includeSessionTraces,
+                onChanged: _running
+                    ? null
+                    : (v) => setState(() => _includeSessionTraces = v),
+              ),
             const SizedBox(height: 8),
             Row(
               children: [

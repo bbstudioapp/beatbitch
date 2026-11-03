@@ -10,13 +10,16 @@ import 'capability_history.dart';
 import 'locale_service.dart';
 import 'profile_reconciliation.dart';
 import 'proven_depth_reconciliation.dart';
+import 'session_trace_store.dart';
 import 'tts_service.dart';
 
 class DiagnosticImportService {
   final SharedPreferences _prefs;
+  final SessionTraceStore _traces;
   final List<Future<void>> _ops = <Future<void>>[];
 
-  DiagnosticImportService(this._prefs);
+  DiagnosticImportService(this._prefs, {SessionTraceStore? traces})
+      : _traces = traces ?? SessionTraceStore.instance;
 
   static Future<DiagnosticImportService> create() async =>
       DiagnosticImportService(await SharedPreferences.getInstance());
@@ -47,6 +50,10 @@ class DiagnosticImportService {
     _surprise(_map(payload['surprise']));
     _settings(_map(payload['settings']));
     _consent(_map(payload['consent']));
+    final traces = _map(payload['sessionTraces'])['sessions'];
+    if (traces is List) {
+      _ops.add(_traces.replaceAll(_entries(traces)));
+    }
 
     await Future.wait(_ops);
   }
