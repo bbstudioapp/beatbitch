@@ -48,6 +48,8 @@ class CapabilityClamps implements CapabilityClampSurface {
     CapabilityAxis.handStreak,
   };
 
+  static const double kOverloadPickTemperature = 0.05;
+
   static double? minNullable(double? a, double? b) {
     if (a == null) return b;
     if (b == null) return a;
@@ -87,10 +89,11 @@ class CapabilityClamps implements CapabilityClampSurface {
           st.lastSeenSession < 0 ? 0 : (pseudoNow - st.lastSeenSession);
       final stalenessNorm = (staleness / 6.0).clamp(0.0, 1.0);
       final sr = st.successRate;
+      final gumbel = -log(-log(1 - rng.nextDouble()));
       final score = 0.45 * stalenessNorm +
           0.45 * sr -
           0.10 * (1 - sr) +
-          rng.nextDouble() * 0.05;
+          kOverloadPickTemperature * gumbel;
       if (score > bestScore) {
         bestScore = score;
         best = axis;

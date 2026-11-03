@@ -4,6 +4,8 @@ import 'package:beat_bitch/career/models/career_generation_inputs.dart';
 import 'package:beat_bitch/career/models/phrase_bank.dart';
 import 'package:beat_bitch/career/services/challenge_service.dart';
 import 'package:beat_bitch/career/services/generation/career_session_generator.dart';
+import 'package:beat_bitch/models/session.dart';
+import 'package:beat_bitch/models/session_step.dart';
 import 'package:beat_bitch/services/capability_service.dart';
 import 'package:beat_bitch/services/capability_tracker.dart';
 import 'package:beat_bitch/services/saliva_engine.dart';
@@ -98,24 +100,105 @@ CareerGenerationResult _generate(int seed, CapabilityProfile profile) =>
       capability: CapabilityInputs(profile: profile),
     );
 
+SessionCapabilityReport _rejouer(Session s) {
+  final tracker = CapabilityTracker()..onSessionStart();
+  final byTime = <int, List<SessionStep>>{};
+  var end = s.durationSeconds;
+  for (final st in s.steps) {
+    byTime.putIfAbsent(st.time, () => []).add(st);
+    if (st.time > end) end = st.time;
+  }
+  var swallow = SwallowMode.allowed;
+  SessionStep? cur;
+  for (var t = 0; t <= end; t++) {
+    for (final st in byTime[t] ?? const <SessionStep>[]) {
+      if (st.swallowMode != null) swallow = st.swallowMode!;
+      if (st.isTextOnly) continue;
+      tracker.onStepApplied(
+        mode: st.mode ?? s.defaultMode,
+        from: st.from,
+        to: st.to,
+        bpm: st.bpm,
+        duration: st.duration,
+        useMe: st.useMe,
+      );
+      cur = st;
+    }
+    tracker.onTickSecond(
+        swallowMode: swallow, useMeActive: cur?.useMe ?? false);
+  }
+  return tracker.finalizeReport();
+}
+
+CapabilityAxisState _st(double comfort, double sr, int seen) =>
+    CapabilityAxisState(
+        best: comfort,
+        comfort: comfort,
+        successRate: sr,
+        lastSeenSession: seen);
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test(
-      'hold.full.streak, confiance un cran sous les autres, est surchargée '
-      'dès qu\'elle est la plus ancienne', () {
+      'hold.full.streak, confiance un cran sous les autres, devient l\'axe '
+      'le plus surchargé dès qu\'elle est la plus ancienne', () {
     final profile =
         _profile(_aguerrie(biffleSeen: _now, holdFullSeen: _now - 2));
-    final picks = <CapabilityAxis?>[
-      for (var i = 0; i < 300; i++)
-        CapabilityClamps.pickOverloadAxis(
-          profile: profile,
-          ceilings: const {},
-          rng: Random(i),
-        ).axis,
-    ];
-    expect(picks, everyElement(CapabilityAxis.holdFullStreak),
-        reason: 'axes tirés : ${picks.toSet()}');
+    final parAxe = <CapabilityAxis?, int>{};
+    for (var i = 0; i < 300; i++) {
+      final axis = CapabilityClamps.pickOverloadAxis(
+        profile: profile,
+        ceilings: const {},
+        rng: Random(i),
+      ).axis;
+      parAxe[axis] = (parAxe[axis] ?? 0) + 1;
+    }
+    final tenueAuFond = parAxe[CapabilityAxis.holdFullStreak] ?? 0;
+    expect(tenueAuFond, greaterThanOrEqualTo(135), reason: 'tirages : $parAxe');
+    for (final e in parAxe.entries) {
+      if (e.key == CapabilityAxis.holdFullStreak) continue;
+      expect(e.value * 2, lessThan(tenueAuFond), reason: 'tirages : $parAxe');
+    }
+  });
+
+  test(
+      'débutante : l\'axe le plus ancien garde 84 à 90,5 % des surcharges, '
+      'la loterie ne s\'élargit ni ne se referme', () {
+    final profile = CapabilityProfile({
+      CapabilityAxis.rhythmDepthMax: _st(1, 0.5, 3),
+      CapabilityAxis.rhythmBpmCeilShallow: _st(70, 0.5, 3),
+      CapabilityAxis.rhythmMotionStreak: _st(25, 0.5, 3),
+      CapabilityAxis.holdThroatStreak: _st(8, 0.5, 1),
+    });
+    final rng = Random(7);
+    const n = 20000;
+    var plusAncien = 0;
+    for (var i = 0; i < n; i++) {
+      final pick = CapabilityClamps.pickOverloadAxis(
+          profile: profile, ceilings: const {}, rng: rng);
+      if (pick.axis == CapabilityAxis.holdThroatStreak) plusAncien++;
+    }
+    expect(plusAncien / n, inInclusiveRange(0.84, 0.905));
+  });
+
+  test(
+      'boucle fermée : vue à chaque séance, un cran sous les autres, '
+      'la tenue au fond est surchargée', () async {
+    var surcharges = 0;
+    for (var graine = 0; graine < 10; graine++) {
+      SharedPreferences.setMockInitialValues(_prefs(_aguerrie()));
+      for (var i = 1; i <= 40; i++) {
+        final profile = await CapabilityService().snapshotProfile();
+        final r = _generate(graine * 1000 + i, profile);
+        if (r.overloadAxis == CapabilityAxis.holdFullStreak) surcharges++;
+        final report = _rejouer(r.session);
+        if (!report.isEmpty) {
+          await CapabilityService().commit(report, sessionIndex: _now + i);
+        }
+      }
+    }
+    expect(surcharges, greaterThanOrEqualTo(20));
   });
 
   test('mains coupées : le tirage pur écarte les axes des mains', () {

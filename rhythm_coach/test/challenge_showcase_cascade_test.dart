@@ -8,9 +8,9 @@ import 'package:beat_bitch/services/capability_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Bruit imposé dans l'ordre des axes éligibles : profondeur 0, tenue gorge 0,999.
+/// Tirages imposés dans l'ordre des axes éligibles : Gumbel ≈ 0,37 pour la profondeur, ≈ 27,6 pour la tenue gorge.
 class _BruitImpose implements Random {
-  final _tirages = [0.0, 0.999];
+  final _tirages = [0.5, 1e-12];
   var _i = 0;
 
   @override
@@ -23,8 +23,8 @@ class _BruitImpose implements Random {
   bool nextBool() => throw UnimplementedError();
 }
 
-/// Tenue gorge 0,0495 sous la profondeur au score : seul un écart de bruit > 0,99 la fait tirer.
-const _tenueGorgeJusteSous = CapabilityProfile({
+/// Tenue gorge 0,385 sous la profondeur au score : un bruit tiré au hasard la fait tirer moins d'une fois sur 2 000.
+const _tenueGorgeLoinSous = CapabilityProfile({
   CapabilityAxis.rhythmDepthMax: CapabilityAxisState(
     best: 3.0,
     comfort: 3.0,
@@ -34,7 +34,7 @@ const _tenueGorgeJusteSous = CapabilityProfile({
   CapabilityAxis.holdThroatStreak: CapabilityAxisState(
     best: 10.0,
     comfort: 10.0,
-    successRate: 0.81,
+    successRate: 0.2,
     lastSeenSession: 1,
   ),
 });
@@ -106,7 +106,7 @@ void main() {
     test('showcase=null → comportement standard (pickOverloadAxis)', () async {
       final svc = ChallengeService();
       final challenge = await svc.buildForSession(
-        profile: _tenueGorgeJusteSous,
+        profile: _tenueGorgeLoinSous,
         ceilings: const {},
         excludeAxes: const {},
         rng: _BruitImpose(),
@@ -194,7 +194,7 @@ void main() {
         () async {
       final svc = ChallengeService();
       final challenge = await svc.buildForSession(
-        profile: _tenueGorgeJusteSous,
+        profile: _tenueGorgeLoinSous,
         ceilings: const {},
         excludeAxes: const {},
         rng: _BruitImpose(),
