@@ -35,7 +35,11 @@ typedef _Ax = (double best, double comfort, double sr, int seen);
 /// Joueuse aguerrie, fond prouvé, mains coupées depuis 10 séances : tous les
 /// axes surchargeables renseignés, la plupart vus à chaque séance avec une
 /// confiance haute, la tenue au fond un cran en dessous.
-Map<CapabilityAxis, _Ax> _aguerrie({int biffleSeen = _now - 10}) => {
+Map<CapabilityAxis, _Ax> _aguerrie({
+  int biffleSeen = _now - 10,
+  int holdFullSeen = _now,
+}) =>
+    {
       CapabilityAxis.gorgeApneeStreak: (100, 102, 0.97, _now),
       CapabilityAxis.gorgeEngagementStreak: (200, 120, 0.98, _now),
       CapabilityAxis.gorgeCrossingsBpmThroat: (280, 160, 0.62, _now),
@@ -46,7 +50,7 @@ Map<CapabilityAxis, _Ax> _aguerrie({int biffleSeen = _now - 10}) => {
       CapabilityAxis.rhythmDepthMax: (4, 4, 0.65, _now),
       CapabilityAxis.rhythmMotionStreak: (450, 120, 0.99, _now),
       CapabilityAxis.holdThroatStreak: (110, 115, 0.99, _now),
-      CapabilityAxis.holdFullStreak: (80, 56, 0.86, _now),
+      CapabilityAxis.holdFullStreak: (80, 56, 0.86, holdFullSeen),
       CapabilityAxis.biffleStreak: (70, 55, 0.80, biffleSeen),
       CapabilityAxis.biffleBpmMax: (280, 280, 0.60, biffleSeen),
     };
@@ -101,21 +105,20 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test(
-      'la surcharge peut choisir hold.full.streak, confiance un cran sous les '
-      'autres', () {
-    final profile = _profile(_aguerrie(biffleSeen: _now));
-    var holdFull = 0;
-    const n = 2000;
-    for (var i = 0; i < n; i++) {
-      final pick = CapabilityClamps.pickOverloadAxis(
-        profile: profile,
-        ceilings: const {},
-        rng: Random(i),
-      );
-      if (pick.axis == CapabilityAxis.holdFullStreak) holdFull++;
-    }
-    expect(holdFull / n, greaterThanOrEqualTo(0.03),
-        reason: 'hold.full.streak tiré $holdFull fois sur $n');
+      'hold.full.streak, confiance un cran sous les autres, est surchargée '
+      'dès qu\'elle est la plus ancienne', () {
+    final profile =
+        _profile(_aguerrie(biffleSeen: _now, holdFullSeen: _now - 2));
+    final picks = <CapabilityAxis?>[
+      for (var i = 0; i < 300; i++)
+        CapabilityClamps.pickOverloadAxis(
+          profile: profile,
+          ceilings: const {},
+          rng: Random(i),
+        ).axis,
+    ];
+    expect(picks, everyElement(CapabilityAxis.holdFullStreak),
+        reason: 'axes tirés : ${picks.toSet()}');
   });
 
   test('mains coupées : le tirage pur écarte les axes des mains', () {
@@ -165,9 +168,10 @@ void main() {
         reason: 'axes surchargés : $picks');
   });
 
-  test('surchargée sur la tenue au fond, elle tient au-delà : le comfort monte',
-      () async {
-    final axes = _aguerrie();
+  test(
+      'la plus ancienne, surchargée sur la tenue au fond, elle tient au-delà : '
+      'le comfort monte', () async {
+    final axes = _aguerrie(holdFullSeen: _now - 2);
     final profile = _profile(axes);
     CareerGenerationResult? hit;
     for (var seed = 0; seed < 200 && hit == null; seed++) {

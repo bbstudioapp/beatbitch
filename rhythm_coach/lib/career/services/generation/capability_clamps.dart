@@ -48,8 +48,6 @@ class CapabilityClamps implements CapabilityClampSurface {
     CapabilityAxis.handStreak,
   };
 
-  static const double kOverloadPickTemperature = 0.10;
-
   static double? minNullable(double? a, double? b) {
     if (a == null) return b;
     if (b == null) return a;
@@ -89,12 +87,10 @@ class CapabilityClamps implements CapabilityClampSurface {
           st.lastSeenSession < 0 ? 0 : (pseudoNow - st.lastSeenSession);
       final stalenessNorm = (staleness / 6.0).clamp(0.0, 1.0);
       final sr = st.successRate;
-      // Gumbel : tirage ∝ exp(score / τ), un bruit borné exclurait un axe proche.
-      final gumbel = -log(-log(1 - rng.nextDouble()));
       final score = 0.45 * stalenessNorm +
           0.45 * sr -
           0.10 * (1 - sr) +
-          kOverloadPickTemperature * gumbel;
+          rng.nextDouble() * 0.05;
       if (score > bestScore) {
         bestScore = score;
         best = axis;
