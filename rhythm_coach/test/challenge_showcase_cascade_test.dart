@@ -8,8 +8,7 @@ import 'package:beat_bitch/services/capability_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Bruit de surcharge imposé, dans l'ordre des axes éligibles :
-/// profondeur 0, tenue gorge 0,999.
+/// Bruit imposé dans l'ordre des axes éligibles : profondeur 0, tenue gorge 0,999.
 class _BruitImpose implements Random {
   final _tirages = [0.0, 0.999];
   var _i = 0;
@@ -24,8 +23,7 @@ class _BruitImpose implements Random {
   bool nextBool() => throw UnimplementedError();
 }
 
-/// Tenue gorge 0,0495 sous la profondeur au score de surcharge : seul un
-/// écart de bruit de plus de 0,99 la fait tirer.
+/// Tenue gorge 0,0495 sous la profondeur au score : seul un écart de bruit > 0,99 la fait tirer.
 const _tenueGorgeJusteSous = CapabilityProfile({
   CapabilityAxis.rhythmDepthMax: CapabilityAxisState(
     best: 3.0,
@@ -51,10 +49,6 @@ void main() {
     test('showcase=endurance + axe pilotant prouvé → pick branche prioritaire',
         () async {
       final svc = ChallengeService();
-      // Profil avec UN axe profondeur (rhythmDepthMax) ET un axe endurance
-      // (holdThroatStreak) prouvés. Sans showcase, pickOverloadAxis aurait
-      // tiré aléatoirement. Avec showcase=endurance, on doit voir l'axe
-      // endurance choisi.
       const profile = CapabilityProfile({
         CapabilityAxis.rhythmDepthMax: CapabilityAxisState(
           best: 3.0,
@@ -88,7 +82,6 @@ void main() {
         'showcase=endurance mais aucun axe endurance prouvé → fallback overload',
         () async {
       final svc = ChallengeService();
-      // Profil avec uniquement profondeur (pas endurance) prouvée.
       const profile = CapabilityProfile({
         CapabilityAxis.rhythmDepthMax: CapabilityAxisState(
           best: 3.0,
@@ -107,7 +100,6 @@ void main() {
         showcaseBranch: SpecializationBranch.endurance,
       );
       expect(challenge, isNotNull);
-      // Fallback : overload pioche l'axe profondeur (seul candidat).
       expect(challenge!.axis, CapabilityAxis.rhythmDepthMax);
     });
 
@@ -148,7 +140,6 @@ void main() {
           lastSeenSession: 2,
         ),
       });
-      // L'axe le plus ancien (holdThroatStreak avec lastSeen=1) est exclu.
       final challenge = await svc.buildForSession(
         profile: profile,
         ceilings: const {},
@@ -159,7 +150,6 @@ void main() {
         showcaseBranch: SpecializationBranch.endurance,
       );
       expect(challenge, isNotNull);
-      // Pickaxisofbranch retombe sur holdFullStreak (autre axe endurance).
       expect(challenge!.axis, CapabilityAxis.holdFullStreak);
     });
 
@@ -178,13 +168,13 @@ void main() {
           best: 10.0,
           comfort: 10.0,
           successRate: 0.9,
-          lastSeenSession: 5, // plus récent
+          lastSeenSession: 5,
         ),
         CapabilityAxis.holdFullStreak: CapabilityAxisState(
           best: 8.0,
           comfort: 8.0,
           successRate: 0.9,
-          lastSeenSession: 2, // plus ancien
+          lastSeenSession: 2,
         ),
       });
       final challenge = await svc.buildForSession(
@@ -197,16 +187,12 @@ void main() {
         showcaseBranch: SpecializationBranch.endurance,
       );
       expect(challenge, isNotNull);
-      // Plus ancien `lastSeenSession` → holdFullStreak.
       expect(challenge!.axis, CapabilityAxis.holdFullStreak);
     });
 
     test('showcase=obeissance (aucun axe pilotant) → fallback overload',
         () async {
       final svc = ChallengeService();
-      // L'obéissance n'a pas d'axe capability (branchOf retournera null
-      // pour tous les axes pilotants). La cascade showcase doit
-      // graciously retomber sur pickOverloadAxis.
       final challenge = await svc.buildForSession(
         profile: _tenueGorgeJusteSous,
         ceilings: const {},
@@ -222,6 +208,5 @@ void main() {
   });
 }
 
-/// Ces tests ne portent pas sur le plafond de durée par palier : celui du
-/// plus long des formats ne tronque aucun de leurs seuils.
+/// Le plafond du plus long des formats ne tronque aucun seuil de ces tests.
 final _noTruncationCap = SessionLengthChoice.longue.maxChallengeDurationSeconds;
