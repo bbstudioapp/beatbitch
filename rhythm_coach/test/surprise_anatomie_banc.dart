@@ -87,8 +87,6 @@ void retirerCanaux() {
   }
 }
 
-/// Profil persisté : 20 séances, humiliation 200, déblocages boules acquis.
-/// [hasBalls] `null` laisse la clé d'anatomie absente.
 void amorcerProfil({required bool? hasBalls}) {
   final unlocked = [
     for (final c in CoachCatalog.defaults)

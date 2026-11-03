@@ -17,9 +17,6 @@ import '../widgets/session_card.dart';
 import 'camera_test_screen.dart';
 import 'session_screen.dart';
 
-/// Écran "Scénario" : liste des sessions JSON statiques. Les services
-/// partagés (TTS, beep, ambiance) sont fournis par `ModeSelectionScreen`
-/// pour rester en vie quand on navigue entre les modes.
 class HomeScreen extends StatefulWidget {
   final TtsService tts;
   final BeepEngine beep;
@@ -93,13 +90,7 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
       ),
     );
-    // Au retour : remet le détecteur en idle pour ne pas garder ML Kit
-    // qui tourne entre deux sessions. La caméra reste allumée tant que
-    // l'écran de test caméra est dans l'arborescence ; sinon le service
-    // peut être release explicitement plus tard.
     if (verifier != null) camService.stopSessionDetection();
-    // Rafraîchit la liste — l'utilisateur a pu enregistrer la session
-    // qu'il vient de jouer (mode Carrière).
     if (mounted) _refreshSessions();
   }
 
@@ -274,9 +265,6 @@ class _SectionLabel extends StatelessWidget {
   }
 }
 
-/// Carte de séance enveloppée dans un `Dismissible` pour permettre la
-/// suppression par swipe horizontal. Confirmation gérée par `onDelete`
-/// (qui peut afficher un dialog avant de retourner).
 class _SwipeToDeleteCard extends StatelessWidget {
   final Session session;
   final VoidCallback onTap;
@@ -296,9 +284,7 @@ class _SwipeToDeleteCard extends StatelessWidget {
       key: ValueKey('dismiss_${session.id}'),
       direction: DismissDirection.endToStart,
       confirmDismiss: (_) async {
-        // On gère la suppression côté parent (qui rafraîchit la liste).
-        // Retourner false ici pour ne pas retirer le widget tant que
-        // le rebuild via setState n'a pas eu lieu.
+        // false : le parent retire la carte à son rebuild ; true la retirerait avant.
         await onDelete();
         return false;
       },

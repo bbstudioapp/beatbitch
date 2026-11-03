@@ -1,7 +1,6 @@
 part of 'session_controller.dart';
 
-// Les champs d'état du flow restent sur `SessionController` : les extensions
-// Dart ne portent pas de champs d'instance.
+// Les extensions Dart ne portent pas de champs : l'état du flow reste sur SessionController.
 
 extension FailFlowOrchestrator on SessionController {
   bool _isFailFlowAlive(int gen) => _failActive && _failGen == gen;
@@ -27,8 +26,7 @@ extension FailFlowOrchestrator on SessionController {
     _breakActive = false;
     _activeBreak = null;
 
-    // Les plafonds de session sont figés AVANT le callback : la régénération
-    // lit des `capabilitySessionCeilings` à jour (`onFail` est idempotent).
+    // Plafonds figés avant le callback : la régénération lit capabilitySessionCeilings (onFail est idempotent).
     if (_isInMilestoneWindow() && onMilestoneRetry != null) {
       _capabilityTracker?.onFail();
       final handled = await onMilestoneRetry!(this);
@@ -68,8 +66,6 @@ extension FailFlowOrchestrator on SessionController {
     _ticker?.cancel();
     _ticker = null;
     _stopRandomComments();
-    // Borné : ticker et chronomètre sont déjà arrêtés, un canal de synthèse muet
-    // figerait la séance en `running` sans recours.
     await _stopTtsBounded();
     _dropPendingSpeech();
     await _beep.pause();
@@ -78,9 +74,6 @@ extension FailFlowOrchestrator on SessionController {
 
     try {
       _failPhase = FailPhase.phrase;
-      // On résout immédiatement : le contenu stocké dans `_currentFailPhrase`
-      // est la version affichable (sans `{name}`). Le speak qui suit est
-      // alors un pass-through pour le placeholder déjà absent.
       final swallowPool = _punishmentBundle.failPhrasesSwallow;
       final usingSwallowPool =
           _swallowMode == SwallowMode.forbidden && swallowPool.isNotEmpty;
@@ -91,7 +84,6 @@ extension FailFlowOrchestrator on SessionController {
       _currentFailPhrase = raw == null ? null : _tts.resolveText(raw);
       _notify();
       if (_currentFailPhrase != null) {
-        // Borné : un moteur qui ne rappelle jamais figerait la séance en `failing`.
         _lastScriptedSpeakAt = DateTime.now();
         await _speakBounded(_currentFailPhrase!);
       }
@@ -134,9 +126,7 @@ extension FailFlowOrchestrator on SessionController {
 
       await _leaveFailFlow(mayJump: !resumed, gen: myGen);
     } finally {
-      // Ne nettoie le state global que si on est toujours owner du flow —
-      // sinon on écraserait celui d'un nouveau triggerFail qui aurait pris
-      // la main pendant l'un de nos awaits.
+      // Seul le propriétaire nettoie : un triggerFail plus récent a pu prendre la main pendant nos awaits.
       if (_failGen == myGen) {
         _failPhase = null;
         _currentFailPhrase = null;
@@ -157,8 +147,6 @@ extension FailFlowOrchestrator on SessionController {
     await _completeFailExit(mayJump: mayJump, gen: gen);
   }
 
-  /// Rejoue la sortie retenue sous la garde d'un flow de fail : jusqu'à la fin
-  /// de la restauration, `pause()` et un nouveau fail sont refusés.
   Future<void> _replayDeferredFailExit(
       Future<void> Function(int gen) exit) async {
     _failActive = true;
@@ -191,13 +179,10 @@ extension FailFlowOrchestrator on SessionController {
     _startTicker();
     _startRandomComments();
     _state = SessionState.running;
-    // Coup de pouce immédiat : si on a sauté pile sur le `time` du
-    // prochain step, on le déclenche tout de suite plutôt que d'attendre
-    // le prochain tick (200 ms d'écart audible sinon).
+    // Sans attendre le tick : un step pile au temps du saut partirait 200 ms en retard, audible.
     _checkSteps();
   }
 
-  /// Horloge, ticker et commentaires sont déjà arrêtés depuis l'entrée du flow.
   Future<void> _pauseAfterFail() async {
     await _stopTtsBounded();
     await _beep.pause();
@@ -287,8 +272,7 @@ extension FailFlowOrchestrator on SessionController {
     var nextIdx = 0;
 
     void tick() {
-      // Si on n'est plus le completer en cours (un nouveau _runPunishment
-      // a démarré), on stoppe ce tick fantôme sans toucher au state global.
+      // Tick fantôme d'un _runPunishment remplacé : s'arrêter sans toucher à l'état global.
       if (_punishmentCompleter != completer) {
         if (!completer.isCompleted) completer.complete();
         return;
@@ -307,7 +291,6 @@ extension FailFlowOrchestrator on SessionController {
           modeChanged = true;
         }
         if (step.text.isNotEmpty) {
-          // fire-and-forget — flutter_tts file les phrases consécutives
           _speakScripted(step.text);
         }
         nextIdx++;
@@ -326,13 +309,12 @@ extension FailFlowOrchestrator on SessionController {
       }
     }
 
-    tick(); // déclenche le step à t=0 sans attendre
+    tick();
     _punishmentTicker =
         Timer.periodic(SessionController._tickInterval, (_) => tick());
 
     await completer.future;
-    // Ne nille le champ que si on est toujours owner (sinon on écraserait
-    // la référence d'un appelant suivant qui aurait pris la main).
+    // Seul le propriétaire nille le champ : un appelant suivant a pu le remplacer.
     if (_punishmentCompleter == completer) {
       _punishmentCompleter = null;
     }
@@ -387,7 +369,6 @@ extension FailFlowOrchestrator on SessionController {
     _ticker?.cancel();
     _ticker = null;
     _stopRandomComments();
-    // Borné, comme `triggerFail` : ce flow est tiré sans action de l'utilisatrice.
     await _stopTtsBounded();
     _dropPendingSpeech();
     await _beep.pause();
@@ -454,8 +435,7 @@ extension FailFlowOrchestrator on SessionController {
 
   bool _skipToNextSection() {
     final currentSec = elapsedSeconds;
-    // Un défi ne s'arme que si l'horloge traverse sa fenêtre d'armement sous un
-    // tick : le saut est borné à l'ouverture de cette fenêtre.
+    // Un défi ne s'arme que si un tick traverse sa fenêtre : le saut s'arrête à son ouverture.
     final pendingTrigger = _nextPendingChallengeTrigger(currentSec);
     for (var i = _nextStepIndex; i < session.steps.length; i++) {
       final step = session.steps[i];

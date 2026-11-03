@@ -52,13 +52,9 @@ enum FailPhase { phrase, breath, punishment }
 class SessionController extends ChangeNotifier {
   static const Duration _tickInterval = Duration(milliseconds: 200);
 
-  /// Borne l'attente de la voix en cours (`_tts.isSpeaking`) : un moteur TTS
-  /// qui ne signale jamais sa fin (service Android déconnecté, `onend` avalé
-  /// par Safari/PWA) bloquerait toute phrase en attente et la reprise d'une
-  /// pause.
+  /// Un moteur TTS peut ne jamais signaler sa fin (service Android déconnecté, onend avalé par Safari/PWA).
   static const int _maxTtsDeferTicks = 25;
 
-  /// Remplacée à chaud par [requestUpgrade].
   Session _session;
   final TtsService _tts;
   final BeepEngine _beep;
@@ -72,25 +68,15 @@ class SessionController extends ChangeNotifier {
 
   final CapabilityTracker? _capabilityTracker;
 
-  /// Plafonds figés aux appuis FAIL de la séance ; vide hors carrière ou sans
-  /// fail.
   Map<CapabilityAxis, double> get capabilitySessionCeilings =>
       _capabilityTracker?.sessionCeilings ?? const {};
 
   final int _careerLevel;
 
-  /// Axe surchargé de la séance (`null` hors carrière ou profil neuf) ; sert
-  /// aux phrases `record`.
   final CapabilityAxis? _capabilityOverloadAxis;
 
-  /// Snapshot pris au début de la séance : attribue le tap-out et compare
-  /// `reached` au `best` pré-séance (record). `null` hors carrière.
   final CapabilityProfile? _capabilityProfile;
 
-  /// Mutable : un défi qui acquitte des milestones en séance l'élargit
-  /// (`_finalizeChallengeAcquittals`) et les filtres runtime le voient
-  /// aussitôt. La régénération des steps à venir est portée par le caller via
-  /// `onPostChallengeRegen`.
   Set<UnlockKey> _unlockedKeys;
 
   final bool _includeHand;
@@ -106,30 +92,23 @@ class SessionController extends ChangeNotifier {
   final SalivaEngine _saliva = SalivaEngine();
   SalivaEngine get saliva => _saliva;
 
-  /// Persiste d'un step à l'autre ; réinitialisé à [SwallowMode.allowed] au
-  /// start et après un fail.
   SwallowMode _swallowMode = SwallowMode.allowed;
   SwallowMode get swallowMode => _swallowMode;
 
   int _salivaOverflowsThisSession = 0;
   static const int _salivaOverflowsCap = 3;
 
-  /// Endurance live, distincte du `_staminaProfile` projeté par le générateur.
   final StaminaEngine _stamina = StaminaEngine();
   StaminaEngine get stamina => _stamina;
 
-  /// `null` = vérification désactivée.
   final HoldVerifier? _holdVerifier;
 
-  /// `null` pour les sessions statiques (déclenchement sans effet).
   final PhraseBank? _phraseBank;
 
   final Set<int> _announcedProgressMarkers = <int>{};
 
   static const List<int> _progressMarkers = [25, 50, 75, 90];
 
-  /// Projection par seconde fournie par le générateur ; `null` pour les
-  /// sessions statiques.
   List<double>? _staminaProfile;
 
   static const double _breathSkipStaminaThreshold = 60.0;
@@ -139,16 +118,11 @@ class SessionController extends ChangeNotifier {
 
   final Stopwatch _stopwatch = Stopwatch();
 
-  /// Ajouté à `_stopwatch.elapsed` pour sauter dans la timeline : une Stopwatch
-  /// ne peut pas être avancée.
+  /// Une Stopwatch ne peut pas être avancée : les sauts de timeline passent par cet offset.
   Duration _timelineOffset = Duration.zero;
 
-  /// Ajouté à [playedElapsed], distinct de [_timelineOffset] : les sauts de
-  /// timeline ne bougent pas le temps joué.
   Duration _playedOffset = Duration.zero;
 
-  /// Seule la phrase attend la fin de la voix en cours ; la configuration du
-  /// step s'applique à son heure.
   final List<SessionStep> _pendingSpeech = [];
 
   int _ttsDeferredTicks = 0;
@@ -160,66 +134,47 @@ class SessionController extends ChangeNotifier {
   int _nextStepIndex = 0;
   SessionStep? _lastSpoken;
 
-  /// Mémorisée au speak : le resolver tire un surnom différent à chaque appel,
-  /// l'affichage doit rester stable entre rebuilds.
+  /// Le resolver tire un surnom différent à chaque appel : figé au speak pour l'affichage.
   String? _lastSpokenResolvedText;
 
   SessionStep? _lastConfigStep;
 
-  /// Non nul pour une séance à morceau : sa position de lecture est l'horloge
-  /// de séance, le chronomètre ne sert plus qu'au temps joué.
   final MusicEngine? _music;
   bool _musicAttached = false;
 
-  /// Position du morceau à laquelle le souffle d'un « JE PEUX PAS » musical
-  /// prend fin. Nul hors souffle.
   Duration? _musicBreathUntil;
 
-  /// Durée du souffle d'un « JE PEUX PAS » musical, en temps du morceau.
   static const int _musicBreathBeats = 16;
 
-  /// Posé dès l'identification du step final (avant le speak) : `_finish` saute
-  /// alors la phrase finale et le chime.
   bool _finalChimePlayed = false;
 
-  /// Le `finale_chime` sonne réellement ; distinct de [_finalChimePlayed], posé
-  /// avant le speak.
   bool _finaleChimeStarted = false;
 
   bool _finishMusicStarted = false;
   FinishTrack _finishTrack = AmbienceEngine.commonFinishTrack;
 
-  // ─── État du flow fail ─────────────────────────────────────────────────
-
   FailPhase? _failPhase;
   String? _currentFailPhrase;
   Punishment? _currentPunishment;
 
-  /// Mis à false par stop() pour interrompre les phases async.
   bool _failActive = false;
 
-  /// Incrémenté à chaque entrée dans un flow fail : les awaits longs détectent
-  /// ainsi qu'un `stop()` les a remplacés par un nouveau flow, là où le flag
-  /// booléen seul peut être réarmé entre l'await et le check.
+  /// Un booléen seul peut être réarmé entre l'await et le check : les awaits longs comparent la génération.
   int _failGen = 0;
 
   Timer? _punishmentTicker;
 
-  /// Permet à `abandonPunishment()` de débloquer l'await de `_runPunishment`
-  /// sans passer par `_failActive`, qui couperait tout le flow fail.
+  /// Débloque _runPunishment sans _failActive, qui couperait tout le flow fail.
   Completer<void>? _punishmentCompleter;
   bool _punishmentAbandoned = false;
 
   Future<void> Function(int gen)? _deferredFailExit;
-
-  // ─── État du défi intra-séance ────────────────────────────────────────
 
   ChallengePhase _challengePhase = ChallengePhase.none;
   ChallengePhase get challengePhase => _challengePhase;
 
   int? _challengeStepStartedAtSec;
 
-  /// En secondes `_realSec` (wallclock).
   int? _challengeAtSeuilStartedAtSec;
 
   int _challengeExtensionsCount = 0;
@@ -231,23 +186,15 @@ class SessionController extends ChangeNotifier {
 
   int _activeChallengeIndex = -1;
 
-  /// Évite de ré-armer un défi traité quand la session reboucle sur le même
-  /// `breathStartTime` après un rebase de timeline.
   final Set<int> _completedChallengeIndices = <int>{};
 
-  /// La boucle d'armement tourne à chaque tick : sans ce verrou, la trace
-  /// noierait le log.
   bool _challengeListMismatchLogged = false;
 
   final List<_CompletedChallengeRecord> _completedChallenges =
       <_CompletedChallengeRecord>[];
 
-  /// `null` sans phrase coach pour l'axe : l'UI retombe sur les libellés
-  /// localisés.
   String? _challengeCurrentText;
 
-  /// Dernier texte réellement envoyé au TTS : permet de re-tenter au tick
-  /// suivant si le TTS était occupé, sans doublon.
   String? _challengeSpokenText;
 
   Challenge? _activeChallenge;
@@ -256,22 +203,14 @@ class SessionController extends ChangeNotifier {
 
   SessionStep? _currentChallengeSegment;
 
-  /// Mode restauré à la sortie d'un défi `noswallowStreak`, qui force
-  /// `forbidden` pendant sa durée.
   SwallowMode? _challengeSavedSwallowMode;
 
   int? _challengeCountdownStartedAtSec;
 
-  /// Évite de redire le chiffre à chaque tick (200 ms).
   int _challengeCountdownLastDigitSpoken = -1;
 
-  /// Lit `_stopwatch.elapsed` sans `_timelineOffset` : ne suit pas le gel de la
-  /// timeline pendant les défis.
   double get _realSec => _stopwatch.elapsedMilliseconds / 1000.0;
 
-  // ─── État du break scénarisé ──────────────────────────────────────────
-
-  /// Fenêtre `[break.time, break.endTime)` d'un break.
   bool _breakActive = false;
   bool get breakActive => _breakActive;
 
@@ -280,10 +219,8 @@ class SessionController extends ChangeNotifier {
 
   int _nextBreakIndex = 0;
 
-  /// Phrase de reprise d'une pause tant que son `speak` n'a pas rendu la main.
   Future<void>? _resumeSpeech;
 
-  /// Battements passés à attendre la phrase de reprise, `null` hors reprise.
   int? _resumeTicks;
 
   bool get _awaitingResumePhrase =>
@@ -291,16 +228,11 @@ class SessionController extends ChangeNotifier {
       _resumeTicks! < _maxTtsDeferTicks &&
       (_resumeSpeech != null || _tts.isSpeaking);
 
-  /// Pauses et changements de position pas encore déclenchés, en temps absolu
-  /// de la timeline courante : ce qu'une suite régénérée doit rejouer.
   PostureScript get unplayedPostureScript => PostureScript(
         breaks: _session.breaks.skip(_nextBreakIndex).toList(),
         changes: _session.postureChanges.skip(_nextPostureChangeIndex).toList(),
       );
 
-  /// Secondes de pause encore à venir : celles de [unplayedPostureScript] plus
-  /// le reste de la pause en cours. Hors effort, à retrancher de la durée
-  /// restante pour obtenir l'effort restant.
   int get pauseSecondsAhead {
     final active = _activeBreak;
     final rest = _breakActive && active != null
@@ -309,15 +241,11 @@ class SessionController extends ChangeNotifier {
     return unplayedPostureScript.pauseSeconds + rest;
   }
 
-  /// Effort restant de [fromSec] au début de la phase de fin, pauses à venir
-  /// retranchées : une suite régénérée y ajoute sa propre phase de fin.
   int effortSecondsLeftFrom(int fromSec) =>
       (_session.silentFinishStartTime ?? _session.durationSeconds) -
       fromSec -
       pauseSecondsAhead;
 
-  /// Pauses et changements de position restants, rebasés sur [fromSec] : ce que
-  /// le générateur rejoue dans une suite régénérée à partir de cet instant.
   PostureScript postureCarryFrom(int fromSec) =>
       unplayedPostureScript.shifted(-fromSec);
 
@@ -330,16 +258,12 @@ class SessionController extends ChangeNotifier {
 
   int _nextPostureChangeIndex = 0;
 
-  /// Lisible avant `start()`, qui seul initialise `_currentPose`.
+  /// currentPose n'est initialisé que par start().
   Posture get initialPose => _session.initialPose;
 
-  /// Ce qui justifie le gel courant, `null` s'il n'y en a pas. Pas un drapeau à
-  /// baisser : [awaitingPostureReady] rejoue la justification via [PostureGate]
-  /// à chaque lecture, un chemin qui rebat la timeline n'a rien à lever.
+  /// Pas un drapeau à baisser : PostureGate rejoue sa justification à chaque lecture.
   PostureGate? _postureGate;
 
-  /// Gel ordonné par un step de posture dont la consigne attend la voix : il
-  /// ne devient [_postureGate] qu'une fois la consigne dite.
   PostureGate? _postureGateUntilSaid;
 
   bool get awaitingPostureReady => _gateHolds(_postureGate);
@@ -357,21 +281,13 @@ class SessionController extends ChangeNotifier {
       false;
   Timer? _readyTimeout;
 
-  /// Garde-fou anti-soft-lock : reprise seule sans validation de la posture.
   static const Duration _readyTimeoutDuration = Duration(minutes: 2);
-
-  // ─── Commentaires aléatoires ───────────────────────────────────────────
 
   Timer? _randomCommentTimer;
 
-  /// Cooldown des commentaires aléatoires : trop près d'un speak scripté, ils
-  /// sont reportés.
   DateTime _lastScriptedSpeakAt = DateTime.fromMillisecondsSinceEpoch(0);
 
-  /// Posé par [detachAudio] et [dispose], jamais rebaissé. `dispose()` ne
-  /// relance alors ni `tts.stop()` ni `beep.stop()` (ils couperaient la séance
-  /// suivante) ; `start()` et `_finish()` ne repartent pas d'un contrôleur
-  /// libéré.
+  /// Jamais rebaissé : un stop() des services partagés après libération couperait la séance suivante.
   bool _released = false;
 
   AppLocalizations? _appLocalizations;
@@ -379,22 +295,15 @@ class SessionController extends ChangeNotifier {
     _appLocalizations = l10n;
   }
 
-  /// `@protected` sur `ChangeNotifier.notifyListeners` n'autorise l'appel que
-  /// depuis une sous-classe, pas depuis une extension : passe-plat pour les
-  /// extensions `part of`.
+  /// notifyListeners est @protected : inaccessible depuis les extensions part of.
   void _notify() => notifyListeners();
 
-  /// Appelé par `triggerFail` quand un retry de milestone est disponible ;
-  /// `true` si pris en charge (le flow fail standard est alors sauté).
   Future<bool> Function(SessionController controller)? onMilestoneRetry;
 
   Future<Session?> Function(SessionController controller)? onUseMeEnded;
 
-  /// Appelé quand un défi élargit le set d'unlocks acquittés : le caller doit
-  /// régénérer le reste de la séance puis appeler `requestPostChallengeRegen`.
   Future<void> Function(SessionController controller)? onPostChallengeRegen;
 
-  /// Appelé à la fin de tout défi, quel que soit l'outcome.
   void Function(Challenge challenge, ChallengeOutcome outcome)?
       onChallengeOutcome;
 
@@ -406,7 +315,6 @@ class SessionController extends ChangeNotifier {
 
   final double _miniPunishmentRate;
 
-  /// `null` : séance sans coach.
   final String? _coachTag;
 
   int _miniPunishmentTickAccumulator = 0;
@@ -422,9 +330,6 @@ class SessionController extends ChangeNotifier {
     _miniPunishmentRng = rng;
   }
 
-  /// Déclenche immédiatement le flow de mini-punition. Exposé parce que le
-  /// tick coach ne le tire qu'après 60 s de séance réelle
-  /// (`_accrueMiniPunishmentTick`), ce qui n'est pas testable autrement.
   @visibleForTesting
   Future<void> debugRunMiniPunishment(Punishment p) =>
       _runMiniPunishmentFlow(p);
@@ -496,13 +401,10 @@ class SessionController extends ChangeNotifier {
     _beep.onBeat = _handleBeat;
   }
 
-  /// Valeur initiale du `sessionScore` d'humiliation ; un encore enchaîné
-  /// reprend celui de la session précédente.
   final double _seedHumiliationSession;
 
   final bool _keepsBackgroundTier;
 
-  /// Si la voix est occupée, l'annonce est perdue et le palier reste marqué.
   void _handleProgressMarker(int threshold) {
     final bank = _phraseBank;
     if (bank == null) return;
@@ -512,12 +414,9 @@ class SessionController extends ChangeNotifier {
     _tts.speak(phrase);
   }
 
-  /// Une seule phrase par tick, pour ne pas enchaîner deux annonces.
   void _checkProgressMarkers() {
     final total = session.durationSeconds;
     if (total <= 0) return;
-    // Step final entamé : le chime a déjà sonné, les paliers pré-orgasme n'ont
-    // plus de sens ; on les marque annoncés sans parler.
     if (_finalChimePlayed) {
       final percent = (elapsedSeconds * 100 / total).floor();
       for (final marker in _progressMarkers) {
@@ -575,8 +474,6 @@ class SessionController extends ChangeNotifier {
   }
 
   void _handleBeat(BeatEvent e) {
-    // Un défi surcharge volontairement : il ne compte pas dans les stats
-    // lifetime.
     if (!_session.noStats && !isChallengeActive) {
       _stats.recordBeat(mode: e.mode, to: e.to);
       _stats.markModeUsed(e.mode);
@@ -662,7 +559,6 @@ class SessionController extends ChangeNotifier {
     return false;
   }
 
-  /// Secondes passées dans la position courante en hold throat/full.
   int _currentHoldFullDuration = 0;
 
   int _lastHoldTickAtSecond = -1;
@@ -677,7 +573,6 @@ class SessionController extends ChangeNotifier {
 
   bool _isInMilestoneWindow() => currentMilestoneIdInWindow != null;
 
-  /// Id de la milestone dont la fenêtre contient `elapsedSeconds`, ou `null`.
   String? get currentMilestoneIdInWindow {
     final t = elapsedSeconds;
     bool within(int? start, int? dur) {
@@ -707,8 +602,6 @@ class SessionController extends ChangeNotifier {
     return profile[idx];
   }
 
-  // ─── Getters d'état ────────────────────────────────────────────────────
-
   Session get session => _session;
   SessionState get state => _state;
   Duration get elapsed {
@@ -735,14 +628,8 @@ class SessionController extends ChangeNotifier {
     await DebugSettingsService().setMusicBeepAdvanceMs(_musicBeepAdvanceMs);
   }
 
-  /// Vrai pendant le souffle d'un « JE PEUX PAS » sur une séance à morceau :
-  /// la séance reste `running`, la musique continue.
   bool get isMusicBreathing => _musicBreathUntil != null;
 
-  /// Vrai tant que `_onTick` gèle l'horloge de séance (défi, respiration de
-  /// récupération, posture et sa consigne, phrase de reprise d'une pause) : les
-  /// instants des steps à venir ne situent alors plus rien. `_onTick` passe par ce getter pour ne pas
-  /// diverger.
   bool get isTimelineFrozen =>
       isChallengeActive ||
       _inPostChallengeBreath ||
@@ -751,10 +638,6 @@ class SessionController extends ChangeNotifier {
       _awaitingResumePhrase;
   int get elapsedSeconds => elapsed.inSeconds;
 
-  /// Temps réellement joué, pauses exclues, défis compris. Contrairement à
-  /// [elapsed] (horloge de **timeline**, gelée pendant les défis et sautée
-  /// après un fail), c'est lui que l'écran de fin affiche et que `_finish`
-  /// crédite au temps de jeu cumulé.
   Duration get playedElapsed => _stopwatch.elapsed + _playedOffset;
   int get playedSeconds => playedElapsed.inSeconds;
   Duration get remaining {
@@ -764,8 +647,6 @@ class SessionController extends ChangeNotifier {
 
   SessionStep? get lastSpoken => _lastSpoken;
 
-  /// Version résolue (`{name}` substitué) de la dernière phrase parlée, ou de
-  /// la phrase de fail en cours.
   String? get currentDisplayText {
     if (_state == SessionState.failing && _currentFailPhrase != null) {
       return _currentFailPhrase;
@@ -794,8 +675,7 @@ class SessionController extends ChangeNotifier {
   bool get isIdle => _state == SessionState.idle;
   bool get isFailing => _state == SessionState.failing;
 
-  /// Vrai de l'arrêt de l'horloge à son redémarrage, délai de reprise du moteur
-  /// compris : [isRunning] l'est déjà alors que l'horloge est encore gelée.
+  /// isRunning redevient vrai avant que l'horloge ne redémarre (délai de reprise du moteur).
   bool get isFailFlowActive => _failActive;
 
   bool get finaleChimeStarted => _finaleChimeStarted;
@@ -804,7 +684,6 @@ class SessionController extends ChangeNotifier {
   String? get currentFailPhrase => _currentFailPhrase;
   Punishment? get currentPunishment => _currentPunishment;
 
-  /// Actif aussi pendant la phase punishment, pour abandonner la punition.
   bool get canTriggerFail {
     if (_music != null) {
       return _state == SessionState.running && _musicBreathUntil == null;
@@ -814,8 +693,6 @@ class SessionController extends ChangeNotifier {
             _punishmentBundle.isEmpty == false) ||
         (_state == SessionState.failing && _failPhase == FailPhase.punishment);
   }
-
-  // ─── Ambiance ──────────────────────────────────────────────────────────
 
   double get ambienceVolume => _ambience.volume;
 
@@ -833,8 +710,6 @@ class SessionController extends ChangeNotifier {
       depth: to != null && to.index > from.index ? to : from,
     );
   }
-
-  // ─── Cycle principal ───────────────────────────────────────────────────
 
   bool _starting = false;
   bool _appInBackground = false;
@@ -912,7 +787,6 @@ class SessionController extends ChangeNotifier {
           _saliva.setBiffleProductionMultiplier(3.0);
         }
         _stamina.reset();
-        // Lectures async : valeurs neutres tant qu'elles n'ont pas répondu.
         _stats.getHumiliationLevel().then(
               (h) => _humiliation.seed(
                 career: h,
@@ -922,11 +796,9 @@ class SessionController extends ChangeNotifier {
         _stats.getObedienceLevel().then(_obedience.seed);
       }
 
-      // Inits best-effort : un échec ne doit jamais avorter `start()` (iOS
-      // Safari/PWA : `_state` resterait `idle`, sans bouton play en prod).
+      // Best-effort : sur iOS Safari/PWA, un init qui lève laisserait _state en idle.
       try {
-        // Le `try/catch` n'attrape que les exceptions : un canal muet rend un
-        // Future qui ne se complète jamais, d'où la borne.
+        // Un canal muet ne lève pas : son Future ne se complète jamais, d'où la borne.
         await _tts.init().timeout(const Duration(seconds: 2), onTimeout: () {});
       } catch (e) {
         debugPrint('start(): _tts.init() a échoué (non bloquant) : $e');
@@ -960,9 +832,7 @@ class SessionController extends ChangeNotifier {
         _beep.detachMusic();
       }
       try {
-        // Sur iOS Safari/PWA la Wake Lock API exige un geste utilisateur et
-        // peut lever `NotAllowedError`. Borné comme `_tts.init()` : un canal
-        // muet laisserait `_starting` collé à `true`.
+        // iOS Safari/PWA : Wake Lock exige un geste utilisateur (NotAllowedError) ; borné contre un canal muet.
         await WakelockPlus.enable().timeout(_wakelockTimeout);
       } catch (e) {
         debugPrint(
@@ -997,36 +867,18 @@ class SessionController extends ChangeNotifier {
     }
   }
 
-  /// Borne de tous les appels de coupure du canal de synthèse : il reste
-  /// best-effort et ne doit jamais retarder une bascule d'état.
   static const Duration _ttsStopTimeout = Duration(milliseconds: 300);
 
-  /// Borne des appels à `wakelock_plus` : un simple toggle natif répond
-  /// immédiatement, et le wakelock ne doit jamais retarder le passage en
-  /// `running`, `idle` ou `finished`.
   static const Duration _wakelockTimeout = Duration(milliseconds: 300);
 
-  /// Borne des deux `speak` attendus avant une bascule d'état (phrase de fail,
-  /// phrase finale) : calibrée sur la durée d'énoncé du contenu, surveillée par
-  /// `session_freeze_tts_speaking_test.dart`. Délibérément non alignée sur le
-  /// watchdog de 60 s de `TtsService` : `timeout` libère l'appelant sans couper
-  /// la synthèse.
+  /// Délibérément sous le watchdog de 60 s de TtsService : timeout libère l'appelant sans couper la synthèse.
   @visibleForTesting
   static const Duration ttsSpeakTimeout = Duration(seconds: 20);
 
-  /// Coupe le canal de synthèse sans jamais bloquer l'appelant.
-  ///
-  /// Tout chemin qui arrête la séance coupe d'abord le TTS, puis bascule son
-  /// état. Quand le plugin met ses appels en file (perte de connexion au
-  /// service TTS Android), ce Future ne se complète jamais : sans borne, ticker
-  /// et chronomètre sont arrêtés mais `_state` ne change plus.
+  /// Service TTS Android déconnecté : le plugin met stop() en file et ce Future ne se complète jamais.
   Future<void> _stopTtsBounded() =>
       _tts.stop().timeout(_ttsStopTimeout, onTimeout: () {});
 
-  /// Prononce [text] sans jamais bloquer l'appelant au-delà de
-  /// [ttsSpeakTimeout]. Réservé aux deux `speak` qui précèdent une bascule
-  /// d'état : les autres sont soit fire-and-forget, soit post-bascule, et un
-  /// moteur muet n'y coûte qu'une phrase silencieuse.
   Future<void> _speakBounded(String text) =>
       _tts.speak(text).timeout(ttsSpeakTimeout, onTimeout: () {});
 
@@ -1038,8 +890,6 @@ class SessionController extends ChangeNotifier {
     _ticker = null;
     _stopRandomComments();
     _disarmHoldVerifier();
-    // Borné : sinon `_state` resterait `running` avec ticker et chronomètre
-    // déjà arrêtés (`resume()` sortirait immédiatement).
     await _stopTtsBounded();
     await _beep.pause();
     await musicPaused;
@@ -1062,12 +912,7 @@ class SessionController extends ChangeNotifier {
     _state = SessionState.running;
     _startTicker();
     _startRandomComments();
-    // Pendant une pause scénarisée, sa phrase de reprise ou l'attente de mise
-    // en place, le loop d'effort est coupé et le step posé après le trou le
-    // reconfigure : le reprendre ici relancerait la config d'avant le trou.
-    // L'ambiance n'est pas coupée par le break : elle reprend
-    // inconditionnellement. Avant le premier step de config, la config par
-    // défaut du moteur ferait battre un rythme fantôme.
+    // Sinon le moteur rejouerait la config d'avant le trou, ou sa config par défaut avant le premier step.
     if (_configApplied &&
         !_breakActive &&
         _resumeTicks == null &&
@@ -1095,15 +940,11 @@ class SessionController extends ChangeNotifier {
     _useMeFailEndings = 0;
     _ticker?.cancel();
     _ticker = null;
-    // Borné, comme dans `pause()` : un canal de synthèse muet ne doit pas
-    // empêcher le retour à `idle`.
     await _stopTtsBounded();
     await _beep.stop();
     await _releaseMusic();
     await _ambience.stop();
     await _ambience.stopFinishMusic();
-    // Borné comme le canal de synthèse : `_state` ne bascule qu'après, ticker
-    // déjà annulé.
     await WakelockPlus.disable().timeout(_wakelockTimeout, onTimeout: () {});
 
     _state = SessionState.idle;
@@ -1119,8 +960,7 @@ class SessionController extends ChangeNotifier {
     _hadFailThisSession = false;
     _currentHoldFullDuration = 0;
     _lastHoldTickAtSecond = -1;
-    // Le `Timer` de sécurité du gel survivrait à l'arrêt et réveillerait plus
-    // tard un contrôleur inactif.
+    // Sinon le Timer de sécurité du gel réveillerait plus tard un contrôleur inactif.
     _postureGate = null;
     _readyTimeout?.cancel();
     _readyTimeout = null;
@@ -1153,9 +993,6 @@ class SessionController extends ChangeNotifier {
     _stopRandomComments();
     await _tts.stop();
     await _beep.stop();
-    // Cale les deux horloges sur la durée totale : la logique pour que les
-    // steps de fin soient considérés joués, celle du temps joué pour que les
-    // compteurs cumulés (badges, points de spé) créditent la session entière.
     final missing = Duration(seconds: session.durationSeconds) - elapsed;
     if (missing > Duration.zero) _timelineOffset += missing;
     final missingPlayed =
@@ -1170,13 +1007,9 @@ class SessionController extends ChangeNotifier {
 
   void _onTick() {
     _burySpentPostureGate();
-    // `_updateChallengePhase` AVANT `_checkSteps` : si la fin nominale du step
-    // défi est franchie à ce tick, la phase doit basculer en `atSeuil` avant
-    // que `_checkSteps` ne consomme le step suivant.
+    // Avant _checkSteps : la phase doit passer en atSeuil avant que le step suivant soit consommé.
     _updateChallengePhase();
-    // Avant `_checkSteps` : à la sortie d'un break, `_breakActive` doit être
-    // relâché pour que `_checkSteps` applique le step d'effort qui suit le
-    // trou.
+    // Avant _checkSteps : _breakActive doit être relâché pour appliquer le step qui suit le trou.
     _updateBreakPhase();
     // Après `_updateBreakPhase` : fenêtres disjointes.
     _updateMilestonePose();
@@ -1184,15 +1017,10 @@ class SessionController extends ChangeNotifier {
     _checkSteps();
     _refreshBackgroundTier();
     _speakPendingWhenFree();
-    // Gel de l'effort pendant un break : pas de crédit hold/saliva/stamina/
-    // mini-punition ni de marqueurs de progression.
     if (!_breakActive && !awaitingPostureReady) {
       _accrueHoldSecond();
       _checkProgressMarkers();
     }
-    // Les transitions internes du défi sont mesurées sur `_realSec`, jamais
-    // gelé : sinon `_inPostChallengeBreath` ne se terminerait jamais, son seuil
-    // n'étant jamais franchi par un `elapsedSeconds` gelé.
     if (isTimelineFrozen) {
       _timelineOffset -= _tickInterval;
     }
@@ -1203,7 +1031,6 @@ class SessionController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Une seule fois par `elapsedSeconds` (le ticker tourne à 200 ms).
   void _accrueHoldSecond() {
     final now = elapsedSeconds;
     if (now == _lastHoldTickAtSecond) return;
@@ -1262,8 +1089,7 @@ class SessionController extends ChangeNotifier {
     final verifier = _holdVerifier;
     if (verifier == null) return;
     if (!shouldArmHoldVerifier(step, session.defaultMode)) return;
-    // La cible d'un hold est `step.to` ; `applyStep`, déjà appelé, l'a reflété
-    // dans `currentFrom`, sur lequel on se rabat sans override.
+    // applyStep, déjà appelé, a reflété la cible du hold dans currentFrom.
     final expected = step.to ?? _beep.currentFrom;
     verifier.arm(expected);
   }
@@ -1310,8 +1136,6 @@ class SessionController extends ChangeNotifier {
     ));
   }
 
-  // Dérivé de l'état : tous les chemins d'échec (JE PEUX PAS, mini-punition,
-  // séance musicale) passent par `failing`.
   @override
   void notifyListeners() {
     final moment = _state != SessionState.failing
@@ -1389,14 +1213,10 @@ class SessionController extends ChangeNotifier {
   }
 
   void _checkSteps() {
-    // `atSeuil` : le step défi continue de jouer son loop, les suivants
-    // attendent.
     if (_challengePhase == ChallengePhase.atSeuil) {
       return;
     }
-    // Pareil pendant le breath de récup post-défi.
     if (_inPostChallengeBreath) return;
-    // Gate posture : le step d'effort suivant attend la confirmation.
     if (awaitingPostureReady || _postureConsigneAwaited) return;
     if (_awaitingResumePhrase) return;
     final s = elapsedSeconds;
@@ -1414,9 +1234,6 @@ class SessionController extends ChangeNotifier {
         session.steps[_nextStepIndex].time <= s) {
       final step = session.steps[_nextStepIndex];
 
-      // Toggle déglutition (sticky), AVANT l'éventuelle config de bip. Le
-      // retour à `allowed` est toujours permis, le forçage à `forbidden` exige
-      // l'unlock.
       final stepSwallow = step.swallowMode;
       if (stepSwallow != null) {
         final previous = _swallowMode;
@@ -1432,8 +1249,6 @@ class SessionController extends ChangeNotifier {
       }
 
       if (!step.isTextOnly) {
-        // Un fail interrompt avant ce flush : seul un hold full mené à terme
-        // est crédité.
         _flushHoldFull();
         _disarmHoldVerifier();
         final previousConfig = _lastConfigStep;
@@ -1457,8 +1272,7 @@ class SessionController extends ChangeNotifier {
         }
       }
 
-      // Posé après `pickForContext` pour gagner si les deux s'appliquent au
-      // même tick.
+      // Après _pickBackground : le fond imposé par le step doit gagner au même tick.
       if (step.background != null) {
         BackgroundsService.instance.setById(step.background!);
       }
@@ -1477,8 +1291,6 @@ class SessionController extends ChangeNotifier {
         _speakScripted(step.text);
       }
 
-      // Le `finale_chime` part PENDANT le step final, une fois sa phrase
-      // d'action terminée. Fire-and-forget pour ne pas bloquer le tick.
       if (isFinal && !_finalChimePlayed) {
         _finalChimePlayed = true;
         unawaited(_playFinalChimeAfterAction(step.text));
@@ -1535,9 +1347,6 @@ class SessionController extends ChangeNotifier {
     unawaited(_ambience.fadeOutFinishMusic());
   }
 
-  /// Prononce la plus ancienne phrase en attente dès que la voix se libère.
-  /// Passé [_maxTtsDeferTicks], elle part quand même (au pire une phrase est
-  /// coupée).
   void _speakPendingWhenFree() {
     if (_pendingSpeech.isEmpty) return;
     if (_tts.isSpeaking && _ttsDeferredTicks < _maxTtsDeferTicks) {
@@ -1563,13 +1372,9 @@ class SessionController extends ChangeNotifier {
     _resumeTicks = null;
   }
 
-  /// Arme le timeout de sécurité ; l'annonce de la posture a déjà été prononcée
-  /// par le step qui déclenche la gate.
   void _enterAwaitReady() {
     if (awaitingPostureReady) return;
-    // Fixe `_currentPose` AVANT de notifier, sinon l'indicateur affiche
-    // l'ancienne pose : `_onTick` l'a déjà fait, mais pas quand le gate s'arme
-    // depuis `start()`.
+    // Avant de notifier : armé depuis start(), _onTick n'a pas encore posé _currentPose.
     _updateMilestonePose();
     _postureGate = _newPostureGate();
     _readyTimeout?.cancel();
@@ -1584,8 +1389,6 @@ class SessionController extends ChangeNotifier {
         failGeneration: _failGen,
       );
 
-  /// Lève la gate (aussi appelée par le timeout de sécurité). Sans effet hors
-  /// gate.
   void confirmPostureReady() {
     if (_postureGate == null) return;
     _postureGate = null;
@@ -1594,10 +1397,7 @@ class SessionController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Jouée à chaque battement : [awaitingPostureReady] vaut déjà `false`, la
-  /// purge évite qu'un gel enterré **ressuscite** si sa justification
-  /// redevenait vraie (une scène concurrente qui se termine), et qu'un `Timer`
-  /// courre derrière une séance qui a repris.
+  /// Sans purge, un gel enterré ressusciterait si sa justification redevenait vraie.
   void _burySpentPostureGate() {
     if (_postureGate == null || awaitingPostureReady) return;
     if (kDebugMode) {
@@ -1609,17 +1409,7 @@ class SessionController extends ChangeNotifier {
     _readyTimeout = null;
   }
 
-  /// Marque le dernier instant scripté (cooldown des commentaires aléatoires).
-  /// Coupe un éventuel random en cours avant de parler, sinon `flutter_tts`
-  /// peut conserver l'audio précédent et le scripted n'est jamais entendu (race
-  /// observée sur Android).
-  ///
-  /// `{name}` est résolu AVANT le speak et stocké dans
-  /// [_lastSpokenResolvedText] : le resolver re-tirerait un surnom différent
-  /// depuis le widget.
-  ///
-  /// [trackForDisplay] : `false` pour les énoncés courts (chiffres du countdown
-  /// défi) qui ne doivent pas rester affichés dans le panneau d'instruction.
+  /// flutter_tts (Android) peut garder l'audio précédent : stop() avant speak, sinon le scripté n'est pas entendu.
   Future<void> _speakScripted(String text, {bool trackForDisplay = true}) {
     _lastScriptedSpeakAt = DateTime.now();
     final resolved = _tts.resolveText(text);
@@ -1632,13 +1422,7 @@ class SessionController extends ChangeNotifier {
     return _tts.speak(resolved);
   }
 
-  /// Attend la fin du speak de la phrase d'action du step final puis joue le
-  /// `finale_chime`.
-  ///
-  /// Le polling sur `_tts.isSpeaking` est nécessaire car `_speakScripted` est
-  /// non-await. Warmup de 80 ms avant le poll pour laisser le start handler
-  /// mettre `_speaking` à `true`, deadline de 8 s pour ne jamais bloquer si le
-  /// TTS échoue.
+  /// 80 ms avant le poll : le start handler du TTS n'a pas encore posé isSpeaking.
   Future<void> _playFinalChimeAfterAction(String text) async {
     if (text.isNotEmpty) {
       await Future.delayed(const Duration(milliseconds: 80));
@@ -1655,9 +1439,7 @@ class SessionController extends ChangeNotifier {
     await _beep.playFinaleChime(category: session.finalCategory);
   }
 
-  /// Instant **wallclock** d'expiration du breath de récup post-défi (`null` =
-  /// pas de breath). Doit être wallclock : la timeline est gelée pendant le
-  /// défi, `elapsedSeconds` ne franchirait jamais le seuil.
+  /// Wallclock : la timeline est gelée pendant le défi, elapsedSeconds ne franchirait jamais le seuil.
   int? _postChallengeBreathRealEndSec;
 
   Future<void> _finish() async {
@@ -1665,29 +1447,18 @@ class SessionController extends ChangeNotifier {
     _stopwatch.stop();
     _ticker?.cancel();
     _ticker = null;
-    // Le `Timer` de sécurité du gel de posture est libéré aux trois bornes de
-    // vie d'une séance (`start`, `stop`, ici) : la garde du battement ne tourne
-    // plus sans ticker, et il réveillerait l'écran de fin.
+    // Sans ticker, la garde du battement ne purge plus : le Timer réveillerait l'écran de fin.
     _postureGate = null;
     _readyTimeout?.cancel();
     _readyTimeout = null;
-    // Borné : sur un backend audio engorgé (seek/stop qui ne rendent plus la
-    // main), `_beep.stop()` bloquerait ici et la session ne passerait jamais en
-    // `finished`.
+    // Backend audio engorgé : seek/stop peuvent ne plus rendre la main.
     await _beep.stop().timeout(const Duration(seconds: 2), onTimeout: () {});
     await _releaseMusic();
-    // Même garde-fou : toute la clôture de séance (stats, badges, apothéose,
-    // `_state = finished`) est en aval de cet appel. Un wakelock muet
-    // laisserait la séance sans écran de fin, ticker déjà arrêté.
     await WakelockPlus.disable().timeout(_wakelockTimeout, onTimeout: () {});
     _flushHoldFull();
     _disarmHoldVerifier();
-    // La tenue « Utilise-moi » entre dans le rapport : `_endUseMe` passe avant
-    // `finalizeReport`.
+    // Avant finalizeReport : la tenue « Utilise-moi » doit entrer dans le rapport.
     await _endUseMe();
-    // Les streaks sont clos dès maintenant ; le rapport sert au commit plus bas
-    // et à détecter un record battu sur l'axe poussé. `_capabilityTracker` est
-    // null hors carrière. `finalizeReport` est idempotent.
     final capTracker = _capabilityTracker;
     final SessionCapabilityReport? capReport =
         (capTracker != null && !_released) ? capTracker.finalizeReport() : null;
@@ -1698,8 +1469,7 @@ class SessionController extends ChangeNotifier {
       if (_coachTag == CoachCatalog.lilith.slug) {
         await _stats.recordSabbatSession();
       }
-      // `encoresAsked` = 0 : l'encore est déclenché depuis l'écran finished
-      // APRÈS ce `_finish`.
+      // 0 : l'encore n'est demandé que depuis l'écran de fin, après _finish.
       _humiliation.applyEndOfSessionDelta(
         clean: !_hadFailThisSession,
         encoresAsked: 0,
@@ -1727,13 +1497,8 @@ class SessionController extends ChangeNotifier {
       await _stats.setObedienceLevel(_obedience.score);
     }
 
-    // Acquittement AVANT le basculement en `finished`, pour alimenter les
-    // unlocks avant que `_FinishedPanel` ne capture son état initial. L'annonce
-    // TTS est déplacée APRÈS le basculement : sinon `notifyListeners` attend sa
-    // fin.
+    // Avant finished : _FinishedPanel capture les unlocks dans son état initial.
     String? milestoneAnnouncement;
-    // Une seule annonce TTS (priorité à celle de la final) pour ne pas tasser
-    // deux phrases d'unlock.
     final newlyUnlocked = <LevelMilestone>[];
     Future<void> markIfPresent(String? id, {required bool isFinal}) async {
       if (id == null) return;
@@ -1761,43 +1526,30 @@ class SessionController extends ChangeNotifier {
     // Après les bonus milestone, avant la persistance ci-dessous.
     _applyChallengeOutcome();
 
-    // Rattrapage idempotent : la séance peut se terminer avant que le défi ne
-    // s'achève, auquel cas `_finalizeChallengeAcquittals` n'a pas eu lieu.
+    // Rattrapage idempotent : la séance peut finir avant le défi, sans _finalizeChallengeAcquittals.
     if (_challengePhase != ChallengePhase.ended && _challengeOutcome != null) {
       await _acquitMilestonesViaChallenge();
       await _consumeShowcaseIfMatched();
     }
     if (!_session.noStats) {
-      // Repersiste l'obédiance si elle a bougé via l'outcome défi
-      // (le `setObedienceLevel` ci-dessus a été appelé AVANT
-      // `_applyChallengeOutcome`).
+      // Le setObedienceLevel plus haut précède _applyChallengeOutcome.
       if (_challengeOutcome != null) {
         await _stats.setObedienceLevel(_obedience.score);
       }
       await _stats.setHumiliationLevel(_humiliation.careerScore);
 
-      // Avant le basculement en `finished` : `_FinishedPanel` initialise
-      // `_badgesHidden` d'après `hasPendingBadges` au premier rendu ; vide, il
-      // skippe l'étape MERCI et les badges ne sont jamais révélés.
+      // Avant finished : _FinishedPanel lit hasPendingBadges au premier rendu, sinon les badges ne sont jamais révélés.
       final snap = await _stats.snapshot();
       final unlocks = await _badges.reconcileAndDetectUnlocks(snap);
       _pendingBadgeUnlocks = unlocks;
 
-      // `sessionIndex` (sessions complétées, déjà incrémenté par
-      // `recordSessionCompleted`) est l'horloge de decay du
-      // `CapabilityRegulator`. L'axe imputé au tap-out renvoyé est ignoré :
-      // déjà attribué live.
+      // sessionsCompleted inclut déjà cette séance ; l'axe de tap-out renvoyé est déjà attribué live.
       if (capReport != null && !capReport.isEmpty) {
         await _capabilities.commit(capReport,
             sessionIndex: snap.sessionsCompleted, quickie: _isQuickie);
       }
     }
 
-    // Apothéose AVANT le basculement en `finished`. Avec un step final dédié,
-    // `_finalChimePlayed` est déjà `true` (chime joué PENDANT le step final) :
-    // on skippe. Sinon (hors carrière, ou sans `finalStepTime`), phrase
-    // `finale` et chime sont joués ici, ce qui bloque le rendu du panel le
-    // temps de l'apothéose.
     if (!_hadFailThisSession && !_released && !_finalChimePlayed) {
       final finalStep = _findFinalStep();
       final mode = finalStep?.mode;
@@ -1805,8 +1557,6 @@ class SessionController extends ChangeNotifier {
       if (mode != null && bank != null) {
         final phrase = bank.pickFor(mode, 'finale', _random);
         if (phrase.isNotEmpty) {
-          // Borné : tout le reste de la clôture (chime, panel de fin) est en
-          // aval de cet `await`.
           await _speakBounded(phrase);
         }
       }
@@ -1823,8 +1573,7 @@ class SessionController extends ChangeNotifier {
     }
     notifyListeners();
 
-    // Post-basculement pour ne pas bloquer le rendu du panel de fin sur
-    // l'await.
+    // Après le basculement : sinon le rendu du panel de fin attendrait l'annonce.
     final announce = milestoneAnnouncement;
     if (announce != null && announce.isNotEmpty) {
       await _tts.speak(announce);
@@ -1865,19 +1614,7 @@ class SessionController extends ChangeNotifier {
     return null;
   }
 
-  /// Helper pur : assemble la [Session] qui remplace la suite après un Supplier
-  /// ou un retry milestone. Préfixe un beg insistant à [start], rebase les
-  /// steps de [upcoming] sur `start + insistentBeg.duration` (`start` sans beg) et fusionne les
-  /// milestones :
-  ///
-  /// - **Body milestones de [previous]** : conservées uniquement si leur
-  ///   fenêtre se termine avant [start] ; sinon abandonnées, `_finish`
-  ///   acquitterait une milestone non jouée.
-  /// - **Body milestones de [upcoming]** : ajoutées avec décalage `offset`.
-  /// - **Final milestone** : prise de [upcoming] uniquement.
-  ///
-  /// Au-delà de 2 body milestones, on conserve les 2 premières
-  /// chronologiquement.
+  /// Une body milestone de [previous] non close à [start] est abandonnée : _finish l'acquitterait sans qu'elle soit jouée.
   @visibleForTesting
   static Session buildUpgradedSession({
     required Session previous,
@@ -1968,9 +1705,7 @@ class SessionController extends ChangeNotifier {
     );
   }
 
-  /// Conserve [previous.challenges] (et leurs timestamps) :
-  /// `_updateChallengePhase` est en `phase == ended` à ce stade, le défi ne
-  /// sera pas re-déclenché.
+  /// previous.challenges gardé sans risque : la phase est déjà ended, le défi ne se réarme pas.
   @visibleForTesting
   static Session buildPostChallengeRegenSession({
     required Session previous,
@@ -2046,10 +1781,7 @@ class SessionController extends ChangeNotifier {
     );
   }
 
-  /// Garde indispensable : après `_completeChallenge`, `phase` passe à `ended`
-  /// mais `_challengeStepStartedAtSec` reste posé jusqu'à l'expiration du
-  /// breath post-défi ; sans elle, `elapsedInStep` dépasse `stepEnd` et la
-  /// transition vers `atSeuil` écrase `phase=ended`.
+  /// _challengeStepStartedAtSec survit à ended jusqu'à la fin du breath : sans cette garde, atSeuil écraserait ended.
   @visibleForTesting
   static bool shouldEnterAtSeuilPhase({
     required ChallengePhase phase,
@@ -2061,8 +1793,6 @@ class SessionController extends ChangeNotifier {
     }
     return elapsedInStep >= stepEnd;
   }
-
-  // ─── Scheduler des commentaires aléatoires ─────────────────────────────
 
   void _startRandomComments() {
     _randomCommentTimer?.cancel();
@@ -2083,40 +1813,30 @@ class SessionController extends ChangeNotifier {
     return Duration(seconds: seconds);
   }
 
-  /// Reporté si le TTS parle (le nouveau `speak()` interromprait la phrase en
-  /// cours via QUEUE_FLUSH) ou si une phrase scriptée vient d'être dite.
+  /// Un speak() interromprait la phrase en cours (QUEUE_FLUSH).
   void _fireRandomComment() {
     if (_state != SessionState.running) return;
     if (_randomComments.isEmpty) return;
 
-    // Fenêtre finish : les phrases scriptées ne doivent pas être chevauchées.
-    // On stoppe le scheduler au lieu de re-Timer : plus rien ne joue jusqu'au
-    // `_finish`.
     final silentStart = session.silentFinishStartTime;
     if (silentStart != null && elapsedSeconds >= silentStart) {
       _stopRandomComments();
       return;
     }
 
-    // Fenêtre milestone : report de 3 s plutôt qu'arrêt, le scheduler reprend à
-    // la fermeture de la fenêtre.
     if (_isInMilestoneWindow()) {
       _randomCommentTimer =
           Timer(const Duration(seconds: 3), _fireRandomComment);
       return;
     }
 
-    // Break scénarisé : le séquenceur du break pilote la voix ; report de 3 s.
     if (_breakActive) {
       _randomCommentTimer =
           Timer(const Duration(seconds: 3), _fireRandomComment);
       return;
     }
 
-    // Défi : un random écraserait l'annonce d'explication (QUEUE_FLUSH du TTS).
-    // Le filtre `mode == breath` plus bas ne suffit pas : entre la transition
-    // de phase défi et l'application du step breath, le mode courant peut
-    // encore être le mode précédent.
+    // Le filtre mode == breath plus bas ne suffit pas : le mode courant retarde sur la phase défi.
     if (isChallengeActive || _inPostChallengeBreath) {
       _randomCommentTimer =
           Timer(const Duration(seconds: 3), _fireRandomComment);
@@ -2161,19 +1881,7 @@ class SessionController extends ChangeNotifier {
     _randomCommentTimer = Timer(_nextRandomDelay(), _fireRandomComment);
   }
 
-  // ─── Disposal ──────────────────────────────────────────────────────────
-
-  /// Détache le controller des services audio partagés. À appeler avant qu'une
-  /// *autre* SessionScreen prenne la main.
-  ///
-  /// Sans ça, le `dispose()` de l'ancien controller (déclenché par le
-  /// `pushReplacement`) fait un `_tts.stop()` / `_beep.stop()` en
-  /// fire-and-forget qui résout APRÈS le `start()` du nouveau controller et
-  /// coupe sa première phrase TTS et son loop de bips (race condition).
-  ///
-  /// Awaite le `_tts.stop()` AVANT que le nouveau controller parle, et marque
-  /// le controller « released » pour que `dispose()` ne re-stoppe pas les
-  /// services partagés.
+  /// Sinon le stop() fire-and-forget du dispose() résout après le start() du controller suivant et le coupe.
   Future<void> detachAudio() async {
     _released = true;
     _failActive = false;
@@ -2188,8 +1896,7 @@ class SessionController extends ChangeNotifier {
 
   @override
   void dispose() {
-    // Released avant tout : les awaits encore en vol testent ce flag avant de
-    // relancer un speak/beep.
+    // En premier : les awaits encore en vol testent ce flag avant de relancer un speak/beep.
     final wasAlreadyReleased = _released;
     _released = true;
     _failActive = false;
@@ -2201,9 +1908,7 @@ class SessionController extends ChangeNotifier {
     _detachMusicFromBeep();
     unawaited(_music?.dispose());
     if (!wasAlreadyReleased) {
-      // Séquentiel : une rafale de stops parallèles, dont l'ordre résolu peut
-      // couper le speak/beep d'un nouveau controller (cas `pushReplacement` non
-      // capturé par `detachAudio`).
+      // Séquentiel : des stops parallèles résolus dans le désordre couperaient un controller suivant.
       unawaited(() async {
         try {
           await _tts.stop();
