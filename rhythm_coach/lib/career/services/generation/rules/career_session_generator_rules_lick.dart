@@ -11,6 +11,19 @@ import 'package:beat_bitch/career/services/generation/career_session_generator.d
 class LickRules extends ModeRules {
   const LickRules();
 
+  static const double kBallsShare = 0.10;
+
+  static (Position, Position)? _versLesBoules(GenFacadeSurface gen) =>
+      gen.config.anatomy.hasBalls &&
+              gen.state.unlockedKeys.contains(UnlockKey.lickBalls) &&
+              gen.rng.nextDouble() < kBallsShare
+          ? (Position.throat, Position.balls)
+          : null;
+
+  @override
+  String? phraseTierFor(StepDraft draft) =>
+      draft.to == Position.balls ? 'balls' : null;
+
   @override
   Set<ModeSemanticRole> get roles => const {
         ModeSemanticRole.burstFallback,
@@ -78,9 +91,8 @@ class LickRules extends ModeRules {
     final sloppyPts = ctx.gen.config.pts(SpecializationBranch.sloppy);
     final lickBpmScore = sloppyPts > 0 ? max(ctx.bpmScore, 0.3) : ctx.bpmScore;
     final bpm = StaminaModel.lerp(55.0, 80.0, lickBpmScore).round();
-    // Tirage spécifique lick : tip→head forcé tant qu'humiliation < 2,
-    // toutes amplitudes (incluant tip → throat/full) à partir de 2.
-    final (from, to) = ctx.gen.sampleFromToForLick(ctx.ampScore);
+    final (from, to) =
+        _versLesBoules(ctx.gen) ?? ctx.gen.sampleFromToForLick(ctx.ampScore);
     final dur = ctx.gen.config.scaleDuration(
       StaminaModel.lerp(10.0, 25.0, ctx.durScore),
       enduranceFactor: 0.04,
@@ -101,7 +113,7 @@ class LickRules extends ModeRules {
 
   @override
   StepDraft buildRecovery(RecoveryCtx ctx) {
-    final (from, to) = ctx.gen.sampleFromTo(0.3);
+    final (from, to) = _versLesBoules(ctx.gen) ?? ctx.gen.sampleFromTo(0.3);
     return StepDraft(
       mode: SessionMode.lick,
       bpm: ctx.bpm,

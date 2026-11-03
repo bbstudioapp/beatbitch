@@ -858,6 +858,9 @@ abstract class ModeRules {
   /// historique sur `mode == beg / lick`.
   String? pickPostFinalText(PhraseBank bank, Random rng) => null;
 
+  /// Pool de phrases propre à ce draft, à la place du tier d'intensité.
+  String? phraseTierFor(StepDraft draft) => null;
+
   /// Rang du mode dans la chaîne de fallback « intro intense / quickie »
   /// (cf. `_firstStep` côté générateur). Plus bas = préféré. `null` =
   /// mode pas candidat à cette chaîne (default opt-in).

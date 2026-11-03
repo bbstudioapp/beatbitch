@@ -1586,7 +1586,7 @@ class CareerSessionGenerator {
     return _pickPhrase(
       bank,
       draft.mode,
-      tier,
+      _rules[draft.mode]!.phraseTierFor(draft) ?? tier,
       context: PhraseContext(
         mode: draft.mode,
         depth: draft.to ?? draft.from,
