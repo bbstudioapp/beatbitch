@@ -563,11 +563,16 @@ class SessionController extends ChangeNotifier {
   bool get useMeUnlocked =>
       playedElapsed - _playedAtLastFail >= useMeUnlockDelay;
 
+  Duration get _useMeHeld => playedElapsed - _useMeStartedPlayed;
+
+  void _traceUseMeEnd() =>
+      _traceMoment('useMeEnd', {'held': _useMeHeld.inSeconds});
+
   Future<void> _endUseMe() async {
     if (!_useMeActive) return;
     _useMeActive = false;
-    final held = playedElapsed - _useMeStartedPlayed;
-    _traceMoment('useMeEnd', {'held': held.inSeconds});
+    final held = _useMeHeld;
+    _traceUseMeEnd();
     _capabilityTracker?.recordUseMeHeld(held.inSeconds);
     await _stats.recordUseMeHeld(held.inSeconds);
   }
@@ -1507,6 +1512,8 @@ class SessionController extends ChangeNotifier {
 
   Future<void> _finish() async {
     if (_released) return;
+    // `_endUseMe` ne passe qu'après l'arrêt du son, trace déjà close.
+    if (_useMeActive) _traceUseMeEnd();
     _traceClose('finish', {if (_hadFailThisSession) 'fail': true});
     _stopwatch.stop();
     _ticker?.cancel();

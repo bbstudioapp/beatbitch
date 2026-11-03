@@ -50,6 +50,22 @@ const _punishments = PunishmentBundle(
   ],
 );
 
+const _shortSession = Session(
+  id: 'trace-courte',
+  name: 'trace-courte',
+  description: '',
+  durationSeconds: 3,
+  defaultMode: SessionMode.rhythm,
+  steps: [
+    SessionStep(
+        time: 0,
+        mode: SessionMode.rhythm,
+        from: Position.head,
+        to: Position.mid,
+        bpm: 80),
+  ],
+);
+
 const _jumpSession = Session(
   id: 'trace-saut',
   name: 'trace-saut',
@@ -667,6 +683,31 @@ void main() {
         reason: 'témoin : l\'enregistreur a bien tourné');
     expect(stepsOf(traces.single), hasLength(withTrace.$1.length));
   }, timeout: const Timeout(Duration(seconds: 60)));
+
+  test(
+      'Utilise-moi tenu jusqu\'à la fin de la séance : sa fin est notée avant '
+      'la clôture', () async {
+    final store = storeIn(tmp);
+    final ctrl = build(_shortSession, store: store);
+    await ctrl.start();
+    await ctrl.requestUpgrade(
+      insistentBeg: const SessionStep(
+          time: 0, mode: SessionMode.beg, from: Position.tip, duration: 1),
+      upcomingSession: _shortSession,
+      useMe: true,
+    );
+    await waitUntil(() => ctrl.isFinished,
+        timeout: const Duration(seconds: 60));
+    expect(ctrl.isFinished, isTrue);
+    await store.flush();
+    final trace = await onlyTrace(store);
+    expect(namesOf(trace), ['upgrade', 'useMeEnd', 'finish']);
+    final prefs = await SharedPreferences.getInstance();
+    expect(moment(trace, 'useMeEnd')['held'], greaterThan(0));
+    expect(
+        moment(trace, 'useMeEnd')['held'], prefs.getInt('stats.max_use_me_sec'),
+        reason: 'la durée notée est celle que le profil a reçue');
+  }, timeout: const Timeout(Duration(seconds: 70)));
 }
 
 class _SpyBeep extends BeepEngine {
