@@ -224,6 +224,7 @@ void main() {
     await ctrl.pause();
     clock.at(5000);
     await ctrl.resume();
+    await store.flush();
     clock.at(9500);
     await ctrl.triggerFail();
     await store.flush();
