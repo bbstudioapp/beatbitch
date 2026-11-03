@@ -81,12 +81,10 @@ class SessionTraceRecorder {
   bool get hasFailOutsidePunishment =>
       _moments.any((m) => m['e'] == 'fail' && m['inPunishment'] != true);
 
-  bool get inSurprisePunishment {
-    for (final m in _moments.reversed) {
-      if (m['e'] == 'punishmentEnd') return false;
-      if (m['e'] == 'punishment') return m['surprise'] == true;
-    }
-    return false;
+  bool get lastPunishmentWasSurprise {
+    final last = _moments.lastWhere((m) => m['e'] == 'punishment',
+        orElse: () => const {});
+    return last['surprise'] == true;
   }
 
   int _at() => _now().difference(startedAt).inMilliseconds;

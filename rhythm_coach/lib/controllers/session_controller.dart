@@ -443,7 +443,7 @@ class SessionController extends ChangeNotifier {
         _state == SessionState.failing && _failPhase == FailPhase.punishment;
     _traceMoment('fail', {
       if (inPunishment) 'inPunishment': true,
-      if (inPunishment && (_trace?.inSurprisePunishment ?? false))
+      if (inPunishment && (_trace?.lastPunishmentWasSurprise ?? false))
         'surprise': true,
     });
     _traceSave();
