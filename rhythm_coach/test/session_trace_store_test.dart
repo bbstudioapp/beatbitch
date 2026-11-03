@@ -226,6 +226,60 @@ void main() {
     });
   });
 
+  group('poids de l\'export', () {
+    DiagnosticExportService exporter(SharedPreferences prefs) =>
+        DiagnosticExportService(
+          prefs: prefs,
+          packageInfo: PackageInfo(
+              appName: 'a',
+              packageName: 'p',
+              version: '0.7.1',
+              buildNumber: '1'),
+          platform: 'android',
+          locale: 'fr',
+          exportedAt: now,
+        );
+
+    test(
+        'avec 100 traces : le détail tient sur une ligne, l\'empreinte reste '
+        'juste et l\'import le relit', () async {
+      final s = store();
+      for (var i = 0; i < SessionTraceStore.maxSessions; i++) {
+        now = now.add(const Duration(minutes: 1));
+        s.save(played(s, 60 + i)..moment('pause', t: 1));
+      }
+      final traces = await s.readAll();
+      expect(traces, hasLength(SessionTraceStore.maxSessions));
+      final prefs = await SharedPreferences.getInstance();
+      final raw = exporter(prefs)
+          .buildJson(DiagnosticExportOptions(sessionTraces: traces));
+      const key = '  "sessionTraces": ';
+      final line = raw.split('\n').singleWhere((l) => l.startsWith(key));
+      expect(jsonDecode(line.substring(key.length, line.length - 1)), {
+        'v': SessionTraceRecorder.formatVersion,
+        'sessions': traces,
+      });
+      final decoded = jsonDecode(raw) as Map<String, dynamic>;
+      expect(DiagnosticExportService.verifyIntegrity(decoded), isTrue);
+      final target = Directory('${tmp.path}/cible')..createSync();
+      final dest = SessionTraceStore(baseDir: () async => target);
+      await DiagnosticImportService(prefs, traces: dest).apply(decoded);
+      expect(await dest.readAll(), traces);
+    });
+
+    test(
+        'sans le détail des séances : l\'export est inchangé, octet pour octet',
+        () async {
+      final prefs = await SharedPreferences.getInstance();
+      final svc = exporter(prefs);
+      const options = DiagnosticExportOptions(includeNicknames: true);
+      expect(
+          svc.buildJson(options),
+          const JsonEncoder.withIndent('  ')
+              .convert(svc.buildPayload(options)));
+    });
+  });
+
   group('import de debug', () {
     test('relit les traces de l\'export qui en porte', () async {
       final source = store();

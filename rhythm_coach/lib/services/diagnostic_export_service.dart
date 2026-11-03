@@ -120,8 +120,20 @@ class DiagnosticExportService {
     return payload;
   }
 
+  /// Le détail des séances n'est pas indenté : il ferait l'essentiel du poids.
   String buildJson(DiagnosticExportOptions options) {
-    return const JsonEncoder.withIndent('  ').convert(buildPayload(options));
+    const indented = JsonEncoder.withIndent('  ');
+    String field(String key, Object? value) {
+      final json = key == 'sessionTraces'
+          ? jsonEncode(value)
+          : indented.convert(value).replaceAll('\n', '\n  ');
+      return '  ${jsonEncode(key)}: $json';
+    }
+
+    final fields = [
+      for (final e in buildPayload(options).entries) field(e.key, e.value),
+    ];
+    return '{\n${fields.join(',\n')}\n}';
   }
 
   static const String voiceShareKind = 'beatbitch-voice-settings';
