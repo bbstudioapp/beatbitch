@@ -466,6 +466,7 @@ class SessionController extends ChangeNotifier {
   }
 
   void _tracePause() {
+    if (_trace?.pauseOpen ?? false) return;
     _traceMoment('pause', {if (_appInBackground) 'bg': true});
     _traceSave();
   }

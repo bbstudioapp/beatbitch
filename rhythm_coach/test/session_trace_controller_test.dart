@@ -1090,6 +1090,25 @@ void main() {
     expect(namesOf(trace), ['pause', 'quit']);
     expect(moment(trace, 'quit')['at'], 1500);
   }, timeout: const Timeout(Duration(seconds: 20)));
+
+  test(
+      'pause demandée de nouveau avant d\'avoir abouti : une seule pause '
+      'notée', () async {
+    final store = storeIn(tmp);
+    final ctrl = build(_jumpSession, store: store);
+    await ctrl.start();
+    final first = ctrl.pause();
+    final second = ctrl.pause();
+    final third = ctrl.pause();
+    await Future.wait([first, second, third]);
+    expect(ctrl.isPaused, isTrue);
+    await ctrl.resume();
+    await ctrl.pause();
+    await ctrl.stop();
+    await store.flush();
+    expect(
+        namesOf(await onlyTrace(store)), ['pause', 'resume', 'pause', 'quit']);
+  }, timeout: const Timeout(Duration(seconds: 20)));
 }
 
 class _MuteBeep extends BeepEngine {

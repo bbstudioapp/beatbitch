@@ -79,6 +79,13 @@ class SessionTraceRecorder {
 
   bool get hasFail => _moments.any((m) => m['e'] == 'fail');
 
+  bool get pauseOpen {
+    final last = _moments.lastWhere(
+        (m) => m['e'] == 'pause' || m['e'] == 'resume',
+        orElse: () => const {});
+    return last['e'] == 'pause';
+  }
+
   bool get lastPunishmentWasSurprise {
     final last = _moments.lastWhere((m) => m['e'] == 'punishment',
         orElse: () => const {});
