@@ -226,6 +226,9 @@ void main() {
     await ctrl.resume();
     clock.at(9500);
     await ctrl.triggerFail();
+    await store.flush();
+    expect(namesOf(await onlyTrace(store)), contains('fail'),
+        reason: 'le craquage est écrit sans attendre la fin');
     clock.at(20000);
     await waitUntil(() => ctrl.isFinished);
     expect(ctrl.isFinished, isTrue);
@@ -333,6 +336,46 @@ void main() {
     expect(moment(trace, 'pause')['bg'], isTrue);
     await ctrl.stop();
     await store.flush();
+  }, timeout: const Timeout(Duration(seconds: 20)));
+
+  test(
+      'arrière-plan pendant un craquage : la trace est écrite, puis la '
+      'pause qui suit la punition', () async {
+    final store = storeIn(tmp);
+    final ctrl = build(_singleSession, store: store);
+    await ctrl.start();
+    final failing = ctrl.triggerFail();
+    await waitUntil(() => ctrl.failPhase == FailPhase.punishment);
+    ctrl.onAppBackgrounded();
+    await store.flush();
+    final during = await onlyTrace(store);
+    expect([for (final s in stepsOf(during)) s['src']], contains('failBreath'),
+        reason: 'écrite au passage en arrière-plan, flow en cours');
+    await failing;
+    await waitUntil(() => ctrl.isPaused);
+    await store.flush();
+    final after = await onlyTrace(store);
+    expect(namesOf(after).last, 'pause');
+    expect(momentsOf(after).last['bg'], isTrue);
+    await ctrl.stop();
+    await store.flush();
+  }, timeout: const Timeout(Duration(seconds: 30)));
+
+  test('séance lancée en arrière-plan : la pause d\'entrée est notée',
+      () async {
+    final store = storeIn(tmp);
+    final ctrl = build(_jumpSession, store: store);
+    ctrl.onAppBackgrounded();
+    await ctrl.start();
+    expect(ctrl.isPaused, isTrue);
+    ctrl.onAppForegrounded();
+    await ctrl.resume();
+    await waitUntil(() => ctrl.hasConfig);
+    await ctrl.stop();
+    await store.flush();
+    final trace = await onlyTrace(store);
+    expect(namesOf(trace), ['pause', 'resume', 'quit']);
+    expect(moment(trace, 'pause')['bg'], isTrue);
   }, timeout: const Timeout(Duration(seconds: 20)));
 
   test(
@@ -541,6 +584,9 @@ void main() {
     await ctrl.start();
     await at(1);
     await ctrl.triggerFail();
+    await store.flush();
+    expect(namesOf(await onlyTrace(store)), ['fail'],
+        reason: 'le craquage est écrit sans attendre la fin');
     await at(30);
     await ctrl.stop();
     await store.flush();
