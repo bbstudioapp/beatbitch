@@ -125,6 +125,9 @@ class ChallengeService {
     }
     // `unlocks` vide = mode hérité, pas « rien de débloqué ».
     final depthGated = depthGatedAxes(profile);
+    final depthAtFull =
+        (profile?.comfortOf(CapabilityAxis.rhythmDepthMax)?.round() ?? -1) >=
+            Position.full.index;
     final unlockGated =
         unlocks.isEmpty ? const <CapabilityAxis>{} : unlockGatedAxes(unlocks);
     final effectiveExclude = <CapabilityAxis>{
@@ -132,6 +135,7 @@ class ChallengeService {
       ...depthGated,
       ...unlockGated,
       if (!includeHand) ...CapabilityClamps.handAxes,
+      if (depthAtFull) CapabilityAxis.rhythmDepthMax,
     };
     if (showcaseBranch != null) {
       final axis = _pickAxisOfBranch(
@@ -292,7 +296,9 @@ class ChallengeService {
     final threshold = thresholdFor(kind, comfort, axis,
         maxDurationSeconds: maxDurationSeconds);
     final mode = _modeOf(axis);
-    final (from, to) = _resolveAmplitude(axis: axis, profile: profile);
+    final (from, to) = kind == ChallengeAxisKind.depthCran
+        ? _depthCranAmplitude(threshold)
+        : _resolveAmplitude(axis: axis, profile: profile);
     final isBpm = kind == ChallengeAxisKind.bpm;
     final bpm = isBpm ? comfort.round() : null;
     final bpmEnd = isBpm ? threshold : null;
@@ -332,6 +338,11 @@ class ChallengeService {
       return (Position.values[newFromIdx], clampedTo);
     }
     return (from, clampedTo);
+  }
+
+  static (Position, Position) _depthCranAmplitude(int threshold) {
+    final to = Position.values[threshold];
+    return (Position.values[min(Position.head.index, to.index - 1)], to);
   }
 
   static const Set<CapabilityAxis> _amplitudeDegradedAxes = {
@@ -435,7 +446,7 @@ class ChallengeService {
             : (rounded > BeepEngine.kMaxBpm ? BeepEngine.kMaxBpm : rounded);
       case ChallengeAxisKind.depthCran:
         final delta = isMinimize ? -1 : 1;
-        return (comfort.round() + delta).clamp(0, Position.values.length - 1);
+        return (comfort.round() + delta).clamp(0, Position.full.index);
     }
   }
 

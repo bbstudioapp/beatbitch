@@ -1009,17 +1009,15 @@ void main() {
       );
     });
 
-    test('depthCran : clamp au dernier cran disponible', () async {
-      // comfort = dernier cran → +1 sortirait de la plage, clampé.
-      final lastCran = Position.values.length - 1;
+    test('depthCran : la cible ne dépasse jamais full', () async {
       expect(
         ChallengeService.thresholdFor(
           ChallengeAxisKind.depthCran,
-          lastCran.toDouble(),
+          Position.full.index.toDouble(),
           CapabilityAxis.rhythmDepthMax,
           maxDurationSeconds: _noTruncationCap,
         ),
-        lastCran,
+        Position.full.index,
       );
     });
   });
