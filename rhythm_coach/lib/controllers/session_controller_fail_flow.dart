@@ -14,6 +14,7 @@ extension FailFlowOrchestrator on SessionController {
     }
 
     if (isChallengeActive) {
+      _traceFail();
       return;
     }
 

@@ -163,6 +163,41 @@ const _singleSession = Session(
   ],
 );
 
+const _challengeSession = Session(
+  id: 'trace-defi',
+  name: 'trace-defi',
+  description: '',
+  durationSeconds: 120,
+  defaultMode: SessionMode.rhythm,
+  steps: [
+    SessionStep(
+        time: 0,
+        mode: SessionMode.rhythm,
+        from: Position.head,
+        to: Position.mid,
+        bpm: 40,
+        duration: 3),
+    SessionStep(time: 3, mode: SessionMode.breath, duration: 13),
+    SessionStep(
+        time: 21,
+        mode: SessionMode.rhythm,
+        from: Position.mid,
+        to: Position.full,
+        bpm: 50,
+        duration: 99),
+  ],
+  challenges: [
+    Challenge(
+      axis: CapabilityAxis.noswallowStreak,
+      kind: ChallengeAxisKind.duration,
+      targetThreshold: 40,
+      mode: SessionMode.beg,
+      comfortAtCalibration: 30.0,
+    ),
+  ],
+  challengeTriggerTimes: [3],
+);
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -539,43 +574,7 @@ void main() {
       'défi lancé puis abandonné : lancement, issue, segments et souffle '
       'post-défi', () async {
     final store = storeIn(tmp);
-    final ctrl = build(
-      const Session(
-        id: 'trace-defi',
-        name: 'trace-defi',
-        description: '',
-        durationSeconds: 120,
-        defaultMode: SessionMode.rhythm,
-        steps: [
-          SessionStep(
-              time: 0,
-              mode: SessionMode.rhythm,
-              from: Position.head,
-              to: Position.mid,
-              bpm: 40,
-              duration: 3),
-          SessionStep(time: 3, mode: SessionMode.breath, duration: 13),
-          SessionStep(
-              time: 21,
-              mode: SessionMode.rhythm,
-              from: Position.mid,
-              to: Position.full,
-              bpm: 50,
-              duration: 99),
-        ],
-        challenges: [
-          Challenge(
-            axis: CapabilityAxis.noswallowStreak,
-            kind: ChallengeAxisKind.duration,
-            targetThreshold: 40,
-            mode: SessionMode.beg,
-            comfortAtCalibration: 30.0,
-          ),
-        ],
-        challengeTriggerTimes: [3],
-      ),
-      store: store,
-    );
+    final ctrl = build(_challengeSession, store: store);
     await ctrl.start();
     await waitUntil(() => ctrl.challengePhase == ChallengePhase.breath);
     ctrl.onChallengeTapGo();
@@ -1041,6 +1040,38 @@ void main() {
             containsPair('surprise', true)));
     expect(moment(trace, 'finish')['fail'], isTrue,
         reason: 'un « JE PEUX PAS » pendant une punition est un craquage');
+  }, timeout: const Timeout(Duration(seconds: 30)));
+
+  test(
+      '« JE PEUX PAS » pressé pendant un défi : noté avec l\'axe, sans effet '
+      'dans le jeu, et compté comme craquage à la fin', () async {
+    final store = storeIn(tmp);
+    final ctrl = build(_challengeSession, store: store);
+    await ctrl.start();
+    await waitUntil(() => ctrl.challengePhase == ChallengePhase.breath);
+    ctrl.onChallengeTapGo();
+    await waitUntil(() => ctrl.challengePhase == ChallengePhase.live);
+    await ctrl.triggerFail();
+    expect(ctrl.challengePhase, ChallengePhase.live);
+    expect(ctrl.isFailFlowActive, isFalse);
+    expect(ctrl.hadFailThisSession, isFalse);
+    ctrl.onChallengeTapStop();
+    await waitUntil(() => ctrl.challengePhase == ChallengePhase.ended);
+    await ctrl.debugFinishSuccess();
+    expect(ctrl.isFinished, isTrue);
+    await store.flush();
+    final trace = await onlyTrace(store);
+    expect(namesOf(trace),
+        containsAllInOrder(['challengeStart', 'fail', 'challengeEnd']));
+    expect(namesOf(trace), isNot(contains('punishment')));
+    expect(moment(trace, 'fail'), {
+      'at': moment(trace, 'fail')['at'],
+      't': moment(trace, 'fail')['t'],
+      'e': 'fail',
+      'inChallenge': true,
+      'axis': 'noswallow.streak',
+    });
+    expect(moment(trace, 'finish')['fail'], isTrue);
   }, timeout: const Timeout(Duration(seconds: 30)));
 }
 

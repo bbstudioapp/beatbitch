@@ -441,10 +441,13 @@ class SessionController extends ChangeNotifier {
   void _traceFail() {
     final inPunishment =
         _state == SessionState.failing && _failPhase == FailPhase.punishment;
+    final challenge = isChallengeActive ? _activeChallenge : null;
     _traceMoment('fail', {
       if (inPunishment) 'inPunishment': true,
       if (inPunishment && (_trace?.lastPunishmentWasSurprise ?? false))
         'surprise': true,
+      if (isChallengeActive) 'inChallenge': true,
+      if (challenge != null) 'axis': challenge.axis.storageKey,
     });
     _traceSave();
   }
