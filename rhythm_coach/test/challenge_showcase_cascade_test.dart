@@ -3,18 +3,43 @@ import 'dart:math';
 import 'package:beat_bitch/career/models/session_length_choice.dart';
 import 'package:beat_bitch/career/models/specialization.dart';
 import 'package:beat_bitch/career/services/challenge_service.dart';
-import 'package:beat_bitch/career/services/generation/capability_clamps.dart';
 import 'package:beat_bitch/services/capability_axis.dart';
 import 'package:beat_bitch/services/capability_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-CapabilityAxis? _standardPick(CapabilityProfile profile) =>
-    CapabilityClamps.pickOverloadAxis(
-      profile: profile,
-      ceilings: const {},
-      rng: Random(0),
-    ).axis;
+/// Bruit de surcharge imposé, dans l'ordre des axes éligibles :
+/// profondeur 0, tenue gorge 0,999.
+class _BruitImpose implements Random {
+  final _tirages = [0.0, 0.999];
+  var _i = 0;
+
+  @override
+  double nextDouble() => _tirages[_i++];
+
+  @override
+  int nextInt(int max) => throw UnimplementedError();
+
+  @override
+  bool nextBool() => throw UnimplementedError();
+}
+
+/// Tenue gorge 0,0495 sous la profondeur au score de surcharge : seul un
+/// écart de bruit de plus de 0,99 la fait tirer.
+const _tenueGorgeJusteSous = CapabilityProfile({
+  CapabilityAxis.rhythmDepthMax: CapabilityAxisState(
+    best: 3.0,
+    comfort: 3.0,
+    successRate: 0.9,
+    lastSeenSession: 1,
+  ),
+  CapabilityAxis.holdThroatStreak: CapabilityAxisState(
+    best: 10.0,
+    comfort: 10.0,
+    successRate: 0.81,
+    lastSeenSession: 1,
+  ),
+});
 
 void main() {
   setUp(() {
@@ -88,32 +113,16 @@ void main() {
 
     test('showcase=null → comportement standard (pickOverloadAxis)', () async {
       final svc = ChallengeService();
-      // Profondeur prouvée throat pour passer le gating profondeur posé
-      // par bug 5 (les défis throat exigent rhythm.depth_max.comfort ≥ 3).
-      const profile = CapabilityProfile({
-        CapabilityAxis.rhythmDepthMax: CapabilityAxisState(
-          best: 3.0,
-          comfort: 3.0,
-          successRate: 0.9,
-          lastSeenSession: 1,
-        ),
-        CapabilityAxis.holdThroatStreak: CapabilityAxisState(
-          best: 10.0,
-          comfort: 10.0,
-          successRate: 0.9,
-          lastSeenSession: 1,
-        ),
-      });
       final challenge = await svc.buildForSession(
-        profile: profile,
+        profile: _tenueGorgeJusteSous,
         ceilings: const {},
         excludeAxes: const {},
-        rng: Random(0),
+        rng: _BruitImpose(),
         isTutorial: false,
         maxChallengeDurationSeconds: _noTruncationCap,
       );
       expect(challenge, isNotNull);
-      expect(challenge!.axis, _standardPick(profile));
+      expect(challenge!.axis, CapabilityAxis.holdThroatStreak);
     });
 
     test('showcase=endurance + axe excluded → fallback', () async {
@@ -198,32 +207,17 @@ void main() {
       // L'obéissance n'a pas d'axe capability (branchOf retournera null
       // pour tous les axes pilotants). La cascade showcase doit
       // graciously retomber sur pickOverloadAxis.
-      // Profondeur throat prouvée pour passer le gating posé par bug 5.
-      const profile = CapabilityProfile({
-        CapabilityAxis.rhythmDepthMax: CapabilityAxisState(
-          best: 3.0,
-          comfort: 3.0,
-          successRate: 0.9,
-          lastSeenSession: 1,
-        ),
-        CapabilityAxis.holdThroatStreak: CapabilityAxisState(
-          best: 10.0,
-          comfort: 10.0,
-          successRate: 0.9,
-          lastSeenSession: 1,
-        ),
-      });
       final challenge = await svc.buildForSession(
-        profile: profile,
+        profile: _tenueGorgeJusteSous,
         ceilings: const {},
         excludeAxes: const {},
-        rng: Random(0),
+        rng: _BruitImpose(),
         isTutorial: false,
         maxChallengeDurationSeconds: _noTruncationCap,
         showcaseBranch: SpecializationBranch.obeissance,
       );
       expect(challenge, isNotNull);
-      expect(challenge!.axis, _standardPick(profile));
+      expect(challenge!.axis, CapabilityAxis.holdThroatStreak);
     });
   });
 }
