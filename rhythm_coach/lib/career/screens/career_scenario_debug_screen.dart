@@ -6,6 +6,7 @@ import '../../main.dart' show milestoneService;
 import '../../models/session.dart';
 import '../../services/humiliation_engine.dart';
 import '../../services/stats_service.dart';
+import '../../services/user_profile_service.dart';
 import '../../theme/app_theme.dart';
 import '../models/career_generation_inputs.dart';
 import '../models/level_milestone.dart';
@@ -40,6 +41,7 @@ class _CareerScenarioDebugScreenState extends State<CareerScenarioDebugScreen> {
   double _humil = 0;
   double _obed = 0;
   bool _includeHand = true;
+  AnatomyProfile _anatomy = AnatomyProfile.defaults;
   bool _quickie = false;
   bool _intense = false;
   int _durationOverride = 0; // 0 = auto
@@ -89,6 +91,7 @@ class _CareerScenarioDebugScreenState extends State<CareerScenarioDebugScreen> {
     // (capped à 20 ici pour rester dans la plage utilisable de l'écran).
     final sessions = await progress.getCompletedSessions();
     final includeHand = await progress.getIncludeHand();
+    final anatomy = await UserProfileService.loadPersistedAnatomy();
     if (!mounted) return;
     setState(() {
       _bank = bank;
@@ -98,6 +101,7 @@ class _CareerScenarioDebugScreenState extends State<CareerScenarioDebugScreen> {
       _obed = obed;
       _level = CareerDifficultyResolver.synthLevelFor(sessions).clamp(1, 20);
       _includeHand = includeHand;
+      _anatomy = anatomy;
       _unlocks = milestoneService.acquiredUnlockKeys();
       _ready = true;
     });
@@ -122,6 +126,7 @@ class _CareerScenarioDebugScreenState extends State<CareerScenarioDebugScreen> {
       durationSeconds: _durationOverride > 0 ? _durationOverride : null,
       specialization: _spec,
       unlockedKeys: _unlocks,
+      anatomy: _anatomy,
       milestones: MilestonePlan(
         bodies: milestone == null ? const [] : [milestone],
         finalMilestone: finalMilestone,
@@ -201,6 +206,7 @@ class _CareerScenarioDebugScreenState extends State<CareerScenarioDebugScreen> {
       humiliationCareer: _humil,
       obedience: _obed,
       unlockedKeys: _unlocks,
+      anatomy: _anatomy,
       milestones: MilestonePlan(
         bodies: milestone == null ? const [] : [milestone],
         finalMilestone: finalMilestone,

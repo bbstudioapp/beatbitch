@@ -383,6 +383,7 @@ class _CustomModeScreenState extends State<CustomModeScreen> {
           humiliationCareer: 400.0,
           humiliationSession: 0.0,
           unlockedKeys: const {},
+          anatomy: widget.userProfile.anatomy,
           coachModeWeights: cfg.resolveCoachModeWeights(),
           sessionName: ctrl.session.name,
           custom: CustomOverrides(

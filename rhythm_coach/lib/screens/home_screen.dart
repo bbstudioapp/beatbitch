@@ -11,6 +11,7 @@ import '../services/random_comments_loader.dart';
 import '../services/saved_sessions_repository.dart';
 import '../services/session_loader.dart';
 import '../services/tts_service.dart';
+import '../services/user_profile_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/session_card.dart';
 import 'camera_test_screen.dart';
@@ -75,6 +76,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final comments = results[1] as RandomCommentsBundle;
     final camService = CameraMotionService();
     final verifier = await camService.buildVerifierIfEnabled(widget.tts);
+    final anatomy = await UserProfileService.loadPersistedAnatomy();
     if (!mounted) return;
     await Navigator.of(context).push(
       MaterialPageRoute(
@@ -87,6 +89,7 @@ class _HomeScreenState extends State<HomeScreen> {
           randomComments: comments,
           introText: session.intro.isNotEmpty ? session.intro : null,
           holdVerifier: verifier,
+          anatomy: anatomy,
         ),
       ),
     );

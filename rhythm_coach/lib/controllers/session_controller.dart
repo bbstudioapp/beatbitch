@@ -95,6 +95,8 @@ class SessionController extends ChangeNotifier {
 
   final bool _includeHand;
 
+  final AnatomyProfile _anatomy;
+
   final bool _isQuickie;
 
   final HumiliationEngine _humiliation = HumiliationEngine();
@@ -460,6 +462,7 @@ class SessionController extends ChangeNotifier {
     CapabilityProfile? capabilityProfile,
     Set<UnlockKey> unlockedKeys = const {},
     bool includeHand = true,
+    AnatomyProfile anatomy = AnatomyProfile.defaults,
     bool isQuickie = false,
     String? coachTag,
     MusicEngine? music,
@@ -487,6 +490,7 @@ class SessionController extends ChangeNotifier {
         _capabilityProfile = capabilityProfile,
         _unlockedKeys = Set<UnlockKey>.from(unlockedKeys),
         _includeHand = includeHand,
+        _anatomy = anatomy,
         _isQuickie = isQuickie,
         _coachTag = coachTag {
     _beep.onBeat = _handleBeat;

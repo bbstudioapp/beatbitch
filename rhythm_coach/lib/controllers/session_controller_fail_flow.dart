@@ -435,6 +435,7 @@ extension FailFlowOrchestrator on SessionController {
       humiliationSession: _humiliation.sessionScore,
       obedience: _obedience.score,
       includeHand: _includeHand,
+      anatomy: _anatomy,
     );
   }
 

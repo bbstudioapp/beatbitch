@@ -16,6 +16,7 @@ import '../services/hold_verifier.dart';
 import '../services/punishment_loader.dart';
 import '../services/random_comments_loader.dart';
 import '../services/tts_service.dart';
+import '../services/user_profile_service.dart';
 import '../theme/app_theme.dart';
 import 'session_screen.dart';
 
@@ -167,6 +168,7 @@ class _CameraTestScreenState extends State<CameraTestScreen> {
     final bundleFuture = _testBundleFuture;
     if (detector == null || bundleFuture == null) return;
     final bundle = await bundleFuture;
+    final anatomy = await UserProfileService.loadPersistedAnatomy();
     if (!mounted) return;
 
     final verifier = HoldVerifier(
@@ -188,6 +190,7 @@ class _CameraTestScreenState extends State<CameraTestScreen> {
           introText: bundle.session.intro,
           holdVerifier: verifier,
           endButtonLabel: AppLocalizations.of(context).cameraReturnButton,
+          anatomy: anatomy,
         ),
       ),
     );

@@ -81,7 +81,7 @@ class UserProfileService extends ChangeNotifier {
     _customNicknames = prefs.getStringList(_customNicknamesKey) ?? const [];
     _disabledDefaults =
         (prefs.getStringList(_disabledDefaultsKey) ?? const []).toSet();
-    _anatomyHasBalls = prefs.getBool(_anatomyHasBallsKey) ?? true;
+    _anatomyHasBalls = _hasBallsFrom(prefs);
 
     await _loadDefaultsForCurrentLocale();
 
@@ -172,6 +172,14 @@ class UserProfileService extends ChangeNotifier {
   Future<void> _persistCustom() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setStringList(_customNicknamesKey, _customNicknames);
+  }
+
+  static bool _hasBallsFrom(SharedPreferences prefs) =>
+      prefs.getBool(_anatomyHasBallsKey) ?? true;
+
+  static Future<AnatomyProfile> loadPersistedAnatomy() async {
+    final prefs = await SharedPreferences.getInstance();
+    return AnatomyProfile(hasBalls: _hasBallsFrom(prefs));
   }
 
   Future<void> setAnatomyHasBalls(bool value) async {

@@ -190,6 +190,7 @@ class _SessionScreenState extends State<SessionScreen>
   @override
   void initState() {
     super.initState();
+    final anatomy = widget.anatomy ?? AnatomyProfile.defaults;
     _controller = SessionController(
       session: widget.session,
       tts: widget.tts,
@@ -212,6 +213,7 @@ class _SessionScreenState extends State<SessionScreen>
       capabilityProfile: widget.capabilityProfile,
       unlockedKeys: widget.unlockedKeys ?? const {},
       includeHand: widget.includeHand,
+      anatomy: anatomy,
       isQuickie: widget.isQuickie,
     );
     _controller.onMilestoneRetry = widget.onMilestoneRetry;
@@ -219,7 +221,6 @@ class _SessionScreenState extends State<SessionScreen>
     _controller.onPostChallengeRegen = widget.onPostChallengeRegen;
     _controller.onChallengeOutcome = widget.onChallengeOutcome;
     _controller.onChallengeHaptic = _handleChallengeHaptic;
-    final anatomy = widget.anatomy ?? AnatomyProfile.defaults;
     final ballsRevealed = anatomy.hasBalls &&
         (!widget.isCareer ||
             milestoneService
