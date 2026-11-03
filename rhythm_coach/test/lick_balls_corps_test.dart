@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 import 'dart:ui' show Locale;
 
 import 'package:beat_bitch/career/models/career_generation_inputs.dart';
@@ -7,6 +8,7 @@ import 'package:beat_bitch/career/models/phrase_bank.dart';
 import 'package:beat_bitch/career/services/coach_loader.dart';
 import 'package:beat_bitch/career/services/phrase_bank_loader.dart';
 import 'package:beat_bitch/career/services/generation/career_session_generator.dart';
+import 'package:beat_bitch/career/services/generation/rules/career_session_generator_rules_lick.dart';
 import 'package:beat_bitch/models/session.dart';
 import 'package:beat_bitch/services/capability_service.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -131,6 +133,119 @@ List<String> _empreintes(List<Session> seances) => [
             .join(';'),
     ];
 
+class _RngEspion implements Random {
+  _RngEspion(this._rng);
+  final Random _rng;
+  int tirages = 0;
+
+  @override
+  double nextDouble() {
+    tirages++;
+    return _rng.nextDouble();
+  }
+
+  @override
+  int nextInt(int max) {
+    tirages++;
+    return _rng.nextInt(max);
+  }
+
+  @override
+  bool nextBool() {
+    tirages++;
+    return _rng.nextBool();
+  }
+}
+
+class _GenEspion implements GenFacadeSurface {
+  _GenEspion(this._gen, this.rng);
+  final GenFacadeSurface _gen;
+  @override
+  final Random rng;
+
+  @override
+  SessionConfig get config => _gen.config;
+  @override
+  SessionRuntimeState get state => _gen.state;
+  @override
+  RhythmChainTracker get rhythmChain => _gen.rhythmChain;
+  @override
+  int milestoneHoldCeilingIdx() => _gen.milestoneHoldCeilingIdx();
+  @override
+  int milestoneRhythmCeilingIdx() => _gen.milestoneRhythmCeilingIdx();
+  @override
+  (Position, Position) sampleFromTo(double ampScore,
+          {bool capByDepth = true}) =>
+      _gen.sampleFromTo(ampScore, capByDepth: capByDepth);
+  @override
+  (Position, Position) sampleFromToForHand(double ampScore) =>
+      _gen.sampleFromToForHand(ampScore);
+  @override
+  (Position, Position) sampleFromToForLick(double ampScore) =>
+      _gen.sampleFromToForLick(ampScore);
+  @override
+  Position pickHoldPosition(double ampScore) => _gen.pickHoldPosition(ampScore);
+  @override
+  Position? pickBegPosition(double ampScore) => _gen.pickBegPosition(ampScore);
+  @override
+  StepDraft? maybePickBegWithChain(
+          {required Position? to, required int obPts}) =>
+      _gen.maybePickBegWithChain(to: to, obPts: obPts);
+  @override
+  int capRhythmDurationByPulses(int dur, int bpm, Position? to) =>
+      _gen.capRhythmDurationByPulses(dur, bpm, to);
+}
+
+class _LickEspion extends LickRules {
+  int builds = 0;
+  int tirages = 0;
+
+  T _espionne<T>(GenFacadeSurface gen, T Function(GenFacadeSurface) f) {
+    builds++;
+    final rng = _RngEspion(gen.rng);
+    final out = f(_GenEspion(gen, rng));
+    tirages += rng.tirages;
+    return out;
+  }
+
+  @override
+  StepDraft build(DraftCtx ctx) => _espionne(
+      ctx.gen,
+      (g) => super.build(DraftCtx(
+          bpmScore: ctx.bpmScore,
+          ampScore: ctx.ampScore,
+          durScore: ctx.durScore,
+          gen: g)));
+
+  @override
+  StepDraft buildRecovery(RecoveryCtx ctx) => _espionne(
+      ctx.gen,
+      (g) => super.buildRecovery(
+          RecoveryCtx(gen: g, bpm: ctx.bpm, duration: ctx.duration)));
+}
+
+_LickEspion _espionnerLick(
+    {required bool hasBalls, required Set<UnlockKey> unlocks}) {
+  final lick = _LickEspion();
+  for (var seed = 0; seed < 20; seed++) {
+    CareerSessionGenerator(
+      seed: seed,
+      rules: {...defaultModeRulesRegistry, SessionMode.lick: lick},
+    ).generate(
+      level: 20,
+      bank: _bank(),
+      lengthChoice: SessionLengthChoice.moyenne,
+      includeHand: false,
+      humiliationCareer: 300,
+      obedience: 300,
+      unlockedKeys: unlocks,
+      anatomy: AnatomyProfile(hasBalls: hasBalls),
+      capability: CapabilityInputs(profile: _aFond),
+    );
+  }
+  return lick;
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -235,6 +350,24 @@ void main() {
         }
       }
       expect(dites, greaterThan(0), reason: 'témoin ${e.key}');
+    }
+  });
+
+  test('hasBalls false ou sans lick_balls : le geste ne consomme aucun tirage',
+      () {
+    final temoin = _espionnerLick(
+        hasBalls: true, unlocks: {..._fondProuve, UnlockKey.lickBalls});
+    expect(temoin.tirages, greaterThan(0), reason: 'témoin');
+
+    for (final (hasBalls, unlocks) in [
+      (false, {..._fondProuve, UnlockKey.lickBalls}),
+      (true, _fondProuve),
+    ]) {
+      final lick = _espionnerLick(hasBalls: hasBalls, unlocks: unlocks);
+      expect(lick.builds, greaterThan(0), reason: 'aucun lick construit');
+      expect(lick.tirages, 0,
+          reason: 'hasBalls=$hasBalls, '
+              'lick_balls=${unlocks.contains(UnlockKey.lickBalls)}');
     }
   });
 }

@@ -127,4 +127,36 @@ void main() {
       expect(candidats.map((m) => m.id), contains(id));
     }
   });
+
+  int suckleBoulesHerite(Position plafond) {
+    var suckle = 0;
+    var boules = 0;
+    for (var seed = 0; seed < 30; seed++) {
+      final s = CareerSessionGenerator(seed: seed)
+          .generate(
+            level: 14,
+            bank: _bank(),
+            lengthChoice: SessionLengthChoice.moyenne,
+            humiliationCareer: 150,
+            obedience: 100,
+            unlockedKeys: const {},
+            anatomy: const AnatomyProfile(hasBalls: true),
+            custom:
+                CustomOverrides(maxDepthIndex: plafond.index, noStats: true),
+          )
+          .session;
+      for (final step in s.steps) {
+        if (step.isTextOnly || _mode(s, step) != SessionMode.suckle) continue;
+        suckle++;
+        if (step.to == Position.balls) boules++;
+      }
+    }
+    expect(suckle, greaterThan(0), reason: 'témoin : du suckle est tiré');
+    return boules;
+  }
+
+  test('mode hérité : gober les boules suit le plafond de profondeur', () {
+    expect(suckleBoulesHerite(Position.balls), greaterThan(0));
+    expect(suckleBoulesHerite(Position.full), 0);
+  });
 }
