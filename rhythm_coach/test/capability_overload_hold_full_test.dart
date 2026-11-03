@@ -32,9 +32,6 @@ const int _now = 60;
 
 typedef _Ax = (double best, double comfort, double sr, int seen);
 
-/// Joueuse aguerrie, fond prouvé, mains coupées depuis 10 séances : tous les
-/// axes surchargeables renseignés, la plupart vus à chaque séance avec une
-/// confiance haute, la tenue au fond un cran en dessous.
 Map<CapabilityAxis, _Ax> _aguerrie({
   int biffleSeen = _now - 10,
   int holdFullSeen = _now,
