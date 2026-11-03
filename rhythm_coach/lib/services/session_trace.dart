@@ -103,7 +103,7 @@ class SessionTraceRecorder {
     List<HoldMove> moves = const [],
     BeatAnchor anchor = BeatAnchor.none,
     int ratio = 1,
-    SwallowMode? swallowMode,
+    SwallowMode swallowMode = SwallowMode.allowed,
     bool awaitReady = false,
     bool useMe = false,
   }) {
@@ -121,7 +121,7 @@ class SessionTraceRecorder {
       if (moves.isNotEmpty) 'moves': [for (final m in moves) m.toJson()],
       if (anchor != BeatAnchor.none) 'anchor': anchor.name,
       if (ratio != 1) 'ratio': ratio,
-      if (swallowMode != null) 'swallowMode': swallowMode.name,
+      if (swallowMode != SwallowMode.allowed) 'swallowMode': swallowMode.name,
       if (awaitReady) 'awaitReady': true,
       if (useMe) 'useMe': true,
     });

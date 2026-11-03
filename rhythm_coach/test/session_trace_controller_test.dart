@@ -88,6 +88,24 @@ const _readySession = Session(
   ],
 );
 
+const _noSwallowSession = Session(
+  id: 'trace-sans-deglutir',
+  name: 'trace-sans-deglutir',
+  description: '',
+  durationSeconds: 9,
+  defaultMode: SessionMode.rhythm,
+  steps: [
+    SessionStep(
+        time: 0,
+        mode: SessionMode.rhythm,
+        from: Position.head,
+        to: Position.mid,
+        bpm: 80,
+        swallowMode: SwallowMode.forbidden,
+        awaitReady: true),
+  ],
+);
+
 const _milestoneSession = Session(
   id: 'trace-jalon',
   name: 'trace-jalon',
@@ -265,6 +283,22 @@ void main() {
       [for (final m in momentsOf(trace)) m['e'] as String];
   Map<String, dynamic> moment(Map<String, dynamic> trace, String name) =>
       momentsOf(trace).firstWhere((m) => m['e'] == name);
+
+  void seedSwallowControl() {
+    milestoneService.seedForTest(catalog: const [
+      LevelMilestone(
+        id: 'trace-salive',
+        humilRequired: 0,
+        displayLabel: 'trace-salive',
+        sequence: [],
+        durationSeconds: 1,
+        unlocks: [UnlockKey.sloppySwallowControl],
+      ),
+    ], completed: {
+      'trace-salive'
+    });
+    addTearDown(() => milestoneService.seedForTest(catalog: const []));
+  }
 
   test(
       'séance carrière avec « JE PEUX PAS » : pause, reprise, craquage, '
@@ -753,19 +787,7 @@ void main() {
   test(
       'une consigne porte son ancrage, sa force, la règle de déglutition en '
       'vigueur et l\'attente de mise en place', () async {
-    milestoneService.seedForTest(catalog: const [
-      LevelMilestone(
-        id: 'trace-salive',
-        humilRequired: 0,
-        displayLabel: 'trace-salive',
-        sequence: [],
-        durationSeconds: 1,
-        unlocks: [UnlockKey.sloppySwallowControl],
-      ),
-    ], completed: {
-      'trace-salive'
-    });
-    addTearDown(() => milestoneService.seedForTest(catalog: const []));
+    seedSwallowControl();
     final store = storeIn(tmp);
     final ctrl = build(
       const Session(
@@ -808,11 +830,11 @@ void main() {
         allOf(containsPair('anchor', 'to'), containsPair('ratio', 3),
             containsPair('swallowMode', 'forbidden')));
     expect(steps[0].keys, isNot(contains('awaitReady')));
+    expect(steps[1]['awaitReady'], isTrue);
     expect(
-        steps[1],
-        allOf(containsPair('swallowMode', 'allowed'),
-            containsPair('awaitReady', true)));
-    expect(steps[1].keys, isNot(anyOf(contains('anchor'), contains('ratio'))));
+        steps[1].keys,
+        isNot(anyOf(
+            contains('anchor'), contains('ratio'), contains('swallowMode'))));
   }, timeout: const Timeout(Duration(seconds: 20)));
 
   test(
@@ -843,8 +865,53 @@ void main() {
     expect(ctrl.swallowMode, SwallowMode.allowed);
     await ctrl.stop();
     await store.flush();
-    expect(stepsOf(await onlyTrace(store)).single['swallowMode'], 'allowed');
+    expect(stepsOf(await onlyTrace(store)).single.keys,
+        isNot(contains('swallowMode')));
   }, timeout: const Timeout(Duration(seconds: 20)));
+
+  test(
+      'la règle de déglutition en vigueur suit aussi les consignes hors '
+      'timeline : punition surprise sous interdiction', () async {
+    seedSwallowControl();
+    final store = storeIn(tmp);
+    final ctrl = build(_noSwallowSession, store: store);
+    await ctrl.start();
+    expect(ctrl.swallowMode, SwallowMode.forbidden);
+    await ctrl.debugRunMiniPunishment(_punishments.punishments.single);
+    await ctrl.stop();
+    await store.flush();
+    final steps = stepsOf(await onlyTrace(store));
+    expect([for (final s in steps) s['src']],
+        containsAllInOrder(['main', 'punishment']));
+    expect(steps.firstWhere((s) => s['src'] == 'punishment')['swallowMode'],
+        'forbidden');
+  }, timeout: const Timeout(Duration(seconds: 20)));
+
+  test(
+      'un craquage lève l\'interdiction de déglutir ; la reprise de la boucle '
+      'ne rejoue pas l\'attente de mise en place', () async {
+    seedSwallowControl();
+    final store = storeIn(tmp);
+    final ctrl = build(_noSwallowSession, store: store);
+    await ctrl.start();
+    await waitUntil(() => ctrl.awaitingPostureReady);
+    ctrl.confirmPostureReady();
+    await ctrl.triggerFail();
+    await ctrl.stop();
+    await store.flush();
+    final steps = stepsOf(await onlyTrace(store));
+    expect([for (final s in steps) s['src']],
+        ['main', 'failBreath', 'punishment', 'restore']);
+    expect(
+        steps[0],
+        allOf(containsPair('swallowMode', 'forbidden'),
+            containsPair('awaitReady', true)));
+    for (final s in steps.skip(1)) {
+      expect(
+          s.keys, isNot(anyOf(contains('swallowMode'), contains('awaitReady'))),
+          reason: '${s['src']}');
+    }
+  }, timeout: const Timeout(Duration(seconds: 30)));
 
   test('mise en place validée au bouton : « prête » notée', () async {
     final store = storeIn(tmp);
