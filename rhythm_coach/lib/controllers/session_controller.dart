@@ -1535,7 +1535,9 @@ class SessionController extends ChangeNotifier {
     if (_released) return;
     // `_endUseMe` ne passe qu'après l'arrêt du son, trace déjà close.
     if (_useMeActive) _traceUseMeEnd();
-    _traceClose('finish', {if (_hadFailThisSession) 'fail': true});
+    _traceClose('finish', {
+      if (_trace?.hasFailOutsidePunishment ?? false) 'fail': true,
+    });
     _stopwatch.stop();
     _ticker?.cancel();
     _ticker = null;

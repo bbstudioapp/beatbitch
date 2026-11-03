@@ -88,6 +88,25 @@ const _readySession = Session(
   ],
 );
 
+const _milestoneSession = Session(
+  id: 'trace-jalon',
+  name: 'trace-jalon',
+  description: '',
+  durationSeconds: 3,
+  defaultMode: SessionMode.rhythm,
+  milestoneId: 'trace-jalon',
+  milestoneStartTime: 0,
+  milestoneDurationSeconds: 3,
+  steps: [
+    SessionStep(
+        time: 0,
+        mode: SessionMode.rhythm,
+        from: Position.head,
+        to: Position.mid,
+        bpm: 80),
+  ],
+);
+
 const _jumpSession = Session(
   id: 'trace-saut',
   name: 'trace-saut',
@@ -882,6 +901,29 @@ void main() {
     ctrl.dispose();
     debugDefaultTargetPlatformOverride = null;
   });
+
+  test(
+      'craquage rattrapé par la relance du jalon : la fin le compte comme '
+      'craquage', () async {
+    final store = storeIn(tmp);
+    final ctrl = build(_milestoneSession, store: store);
+    var retried = 0;
+    ctrl.onMilestoneRetry = (_) async {
+      retried++;
+      return true;
+    };
+    await ctrl.start();
+    await ctrl.triggerFail();
+    expect(retried, 1);
+    await waitUntil(() => ctrl.isFinished);
+    expect(ctrl.isFinished, isTrue);
+    expect(ctrl.hadFailThisSession, isFalse,
+        reason: 'le jeu ne compte pas ce craquage : la trace, si');
+    await store.flush();
+    final trace = await onlyTrace(store);
+    expect(namesOf(trace), ['fail', 'finish']);
+    expect(moment(trace, 'finish')['fail'], isTrue);
+  }, timeout: const Timeout(Duration(seconds: 30)));
 
   test(
       '« JE PEUX PAS » pendant la punition d\'un craquage : noté et marqué '
