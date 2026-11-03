@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:beat_bitch/models/session.dart';
@@ -6,6 +8,7 @@ import 'package:beat_bitch/services/diagnostic_export_service.dart';
 import 'package:beat_bitch/services/diagnostic_import_service.dart';
 import 'package:beat_bitch/services/session_trace.dart';
 import 'package:beat_bitch/services/session_trace_store.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -74,6 +77,46 @@ void main() {
     final all = await s.readAll();
     expect(all, hasLength(1));
     expect((all.single['moments'] as List).single['e'], 'pause');
+  });
+
+  test(
+      'une réécriture remplace le fichier sans l\'ouvrir en écriture : qui '
+      'le lisait garde une version entière', () async {
+    final s = store();
+    final r = played(s, 80);
+    s.save(r);
+    await s.flush();
+    final dir = Directory('${tmp.path}/session_traces');
+    final file = dir.listSync().whereType<File>().single;
+    final before = file.readAsStringSync();
+    final reader = file.openSync();
+    addTearDown(reader.closeSync);
+    r.moment('pause', t: 1);
+    s.save(r);
+    await s.flush();
+    expect(utf8.decode(reader.readSync(1 << 20)), before);
+    expect(jsonDecode(file.readAsStringSync())['moments'], hasLength(1));
+    expect(dir.listSync().map((e) => e.path), [file.path]);
+  }, skip: Platform.isWindows);
+
+  test(
+      'une écriture qui ne rend jamais la main est abandonnée au bout de 5 s '
+      'et la suivante part', () {
+    fakeAsync((async) {
+      var calls = 0;
+      final s = SessionTraceStore(
+          baseDir: () {
+            calls++;
+            return Completer<Directory>().future;
+          },
+          now: () => now);
+      s.save(played(s, 80));
+      s.save(played(s, 90));
+      async.elapse(const Duration(milliseconds: 4900));
+      expect(calls, 1);
+      async.elapse(const Duration(milliseconds: 200));
+      expect(calls, 2);
+    });
   });
 
   test('un fichier illisible est sauté, les autres relus', () async {
