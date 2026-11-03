@@ -439,6 +439,17 @@ class SessionController extends ChangeNotifier {
   void _traceMoment(String name, [Map<String, dynamic>? data]) =>
       _trace?.moment(name, t: elapsedSeconds, data: data);
 
+  void _traceFail() {
+    final inPunishment =
+        _state == SessionState.failing && _failPhase == FailPhase.punishment;
+    _traceMoment('fail', {
+      if (inPunishment) 'inPunishment': true,
+      if (inPunishment && (_trace?.inSurprisePunishment ?? false))
+        'surprise': true,
+    });
+    _traceSave();
+  }
+
   void _traceSave() {
     final trace = _trace;
     if (trace != null) _traceStore?.save(trace);

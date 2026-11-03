@@ -882,6 +882,58 @@ void main() {
     ctrl.dispose();
     debugDefaultTargetPlatformOverride = null;
   });
+
+  test(
+      '« JE PEUX PAS » pendant la punition d\'un craquage : noté et marqué '
+      'pendant la punition', () async {
+    final store = storeIn(tmp);
+    final ctrl = build(_jumpSession, store: store);
+    await ctrl.start();
+    unawaited(ctrl.triggerFail());
+    await waitUntil(() => ctrl.failPhase == FailPhase.punishment);
+    expect(ctrl.failPhase, FailPhase.punishment);
+    await ctrl.triggerFail();
+    await waitUntil(() => ctrl.failPhase != FailPhase.punishment);
+    await ctrl.stop();
+    await store.flush();
+    final trace = await onlyTrace(store);
+    expect(namesOf(trace),
+        containsAllInOrder(['fail', 'punishment', 'fail', 'punishmentEnd']));
+    final fails = [
+      for (final m in momentsOf(trace))
+        if (m['e'] == 'fail') m
+    ];
+    expect(fails, hasLength(2));
+    expect(fails[0].keys,
+        isNot(anyOf(contains('inPunishment'), contains('surprise'))));
+    expect(fails[1]['inPunishment'], isTrue);
+    expect(fails[1].keys, isNot(contains('surprise')));
+    expect(moment(trace, 'punishmentEnd')['abandoned'], isTrue);
+  }, timeout: const Timeout(Duration(seconds: 30)));
+
+  test(
+      '« JE PEUX PAS » pendant une punition surprise : noté et marqué '
+      'surprise ; la fin ne le compte pas comme craquage', () async {
+    final store = storeIn(tmp);
+    final ctrl = build(_shortSession, store: store);
+    await ctrl.start();
+    unawaited(ctrl.debugRunMiniPunishment(_punishments.punishments.single));
+    await waitUntil(() => ctrl.failPhase == FailPhase.punishment);
+    expect(ctrl.failPhase, FailPhase.punishment);
+    await ctrl.triggerFail();
+    await waitUntil(() => ctrl.isFinished);
+    expect(ctrl.isFinished, isTrue);
+    await store.flush();
+    final trace = await onlyTrace(store);
+    expect(namesOf(trace), ['punishment', 'fail', 'punishmentEnd', 'finish']);
+    expect(
+        moment(trace, 'fail'),
+        allOf(containsPair('inPunishment', true),
+            containsPair('surprise', true)));
+    expect(moment(trace, 'finish').keys, isNot(contains('fail')),
+        reason: 'seul un « JE PEUX PAS » hors punition fait un craquage '
+            'dans le drapeau de fin ; les moments gardent l\'autre lecture');
+  }, timeout: const Timeout(Duration(seconds: 30)));
 }
 
 class _MuteBeep extends BeepEngine {

@@ -17,8 +17,7 @@ extension FailFlowOrchestrator on SessionController {
       return;
     }
 
-    _traceMoment('fail');
-    _traceSave();
+    _traceFail();
     _playedAtLastFail = playedElapsed;
     final endsUseMe = _useMeActive;
     if (endsUseMe) _useMeFailEndings++;
@@ -198,8 +197,7 @@ extension FailFlowOrchestrator on SessionController {
   }
 
   Future<void> _triggerMusicalFail() async {
-    _traceMoment('fail');
-    _traceSave();
+    _traceFail();
     final track = session.music!;
     _hadFailThisSession = true;
     _playedAtLastFail = playedElapsed;

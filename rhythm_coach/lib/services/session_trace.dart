@@ -78,6 +78,14 @@ class SessionTraceRecorder {
   bool get isClosed => _closed;
   bool get hasSteps => _steps.isNotEmpty;
 
+  bool get inSurprisePunishment {
+    for (final m in _moments.reversed) {
+      if (m['e'] == 'punishmentEnd') return false;
+      if (m['e'] == 'punishment') return m['surprise'] == true;
+    }
+    return false;
+  }
+
   int _at() => _now().difference(startedAt).inMilliseconds;
 
   void step({
