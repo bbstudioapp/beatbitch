@@ -1261,12 +1261,14 @@ class CareerSessionGenerator {
     required Set<UnlockKey> unlockedKeys,
     required CapabilityInputs capability,
     bool includeHand = true,
+    AnatomyProfile anatomy = AnatomyProfile.defaults,
   }) {
     _preparePunishmentScratchpad(
       level: level,
       unlockedKeys: unlockedKeys,
       capability: capability,
       includeHand: includeHand,
+      anatomy: anatomy,
     );
     return pool.where((p) => p.steps.every(_isStepPlayable)).toList();
   }

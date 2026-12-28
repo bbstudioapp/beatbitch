@@ -3,6 +3,7 @@ import 'dart:ui' show Locale;
 
 import 'package:beat_bitch/career/models/unlock_key.dart';
 import 'package:beat_bitch/controllers/session_controller.dart';
+import 'package:beat_bitch/models/anatomy_profile.dart';
 import 'package:beat_bitch/models/punishment.dart';
 import 'package:beat_bitch/models/session.dart';
 import 'package:beat_bitch/models/session_step.dart';
@@ -146,6 +147,13 @@ void main() {
     expect(run.triggered['plafond de FAIL'], 0);
   }, timeout: const Timeout(Duration(seconds: 180)));
 
+  test('un profil sans boules écarte la mini-punition qui les lèche', () async {
+    final run = await playOneMinute();
+
+    expect(run.triggered['avec boules'], 1);
+    expect(run.triggered['sans boules'], 0);
+  }, timeout: const Timeout(Duration(seconds: 180)));
+
   test('la main désactivée écarte la mini-punition de biffle', () async {
     final run = await playOneMinute();
 
@@ -214,6 +222,28 @@ const _tenSecondPunishment = Punishment(
   ],
 );
 
+const _ballsBundle = PunishmentBundle(
+  failPhrases: ['raté'],
+  punishments: [],
+  miniPunishments: [
+    Punishment(
+      id: 'boules',
+      name: 'boules',
+      durationSeconds: 10,
+      steps: [
+        SessionStep(
+          time: 0,
+          text: 'punition',
+          mode: SessionMode.lick,
+          from: Position.full,
+          to: Position.balls,
+          bpm: 55,
+        ),
+      ],
+    ),
+  ],
+);
+
 const _waitSeconds = 110;
 
 const _failPunishment = Punishment(
@@ -240,7 +270,7 @@ class _Run {
 }
 
 /// Chaque contrôleur « muet » n'a un pool vide que grâce à un seul fil du tick
-/// (profil, plafond de FAIL, main) : défaire ce fil le fait tirer.
+/// (profil, plafond de FAIL, main, anatomie) : défaire ce fil le fait tirer.
 Future<_Run> _playOneMinute() async {
   final loader = PunishmentLoader();
   final real = <String, PunishmentBundle>{
@@ -261,6 +291,7 @@ Future<_Run> _playOneMinute() async {
       miniPunishments: [_tenSecondPunishment],
     )),
     for (final e in real.entries) e.key: _controllerFor(e.value),
+    'avec boules': _controllerFor(_ballsBundle),
     'débutante': _controllerFor(
       real['fr']!,
       careerLevel: 1,
@@ -299,6 +330,10 @@ Future<_Run> _playOneMinute() async {
       unlockedKeys: const {UnlockKey.basics, UnlockKey.biffleBasic},
       profile: _comforts({shallow: 50, biffleMax: 200}),
       includeHand: false,
+    ),
+    'sans boules': _controllerFor(
+      _ballsBundle,
+      anatomy: const AnatomyProfile(hasBalls: false),
     ),
   };
   final all = {...mustFire, ...mustStaySilent};
@@ -347,6 +382,7 @@ SessionController _controllerFor(
   CapabilityProfile? profile,
   bool includeHand = true,
   bool failable = false,
+  AnatomyProfile anatomy = AnatomyProfile.defaults,
 }) {
   return SessionController(
     miniPunishmentRate: 1.0,
@@ -354,6 +390,7 @@ SessionController _controllerFor(
     unlockedKeys: unlockedKeys,
     capabilityProfile: profile,
     includeHand: includeHand,
+    anatomy: anatomy,
     trackCapabilities: failable,
     staminaProfile: failable ? List<double>.filled(700, 100) : null,
     session: Session(

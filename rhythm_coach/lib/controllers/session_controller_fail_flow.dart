@@ -364,6 +364,7 @@ extension FailFlowOrchestrator on SessionController {
         overloadAxis: _capabilityOverloadAxis,
       ),
       includeHand: _includeHand,
+      anatomy: _anatomy,
     );
     if (shortPool.isEmpty) return;
     final p = shortPool[_miniPunishmentRng.nextInt(shortPool.length)];

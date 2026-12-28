@@ -136,6 +136,30 @@ void main() {
     expect(_playable(), contains('biffle'));
   });
 
+  test('profil sans boules : la mini-punition qui les lèche est écartée', () {
+    final boules = _punishment(
+      'boules',
+      const SessionStep(
+        time: 0,
+        text: 'lèche',
+        mode: SessionMode.lick,
+        from: Position.full,
+        to: Position.balls,
+        bpm: 55,
+      ),
+    );
+    List<Punishment> playable({required bool hasBalls}) =>
+        CareerSessionGenerator(seed: 1).playablePunishments(
+          [boules],
+          level: 8,
+          unlockedKeys: UnlockKey.values.toSet(),
+          capability: const CapabilityInputs(),
+          anatomy: AnatomyProfile(hasBalls: hasBalls),
+        );
+    expect(playable(hasBalls: true), [boules]);
+    expect(playable(hasBalls: false), isEmpty);
+  });
+
   test('un step sans mode mais qui porte une cible n\'est pas jouable', () {
     final p = _punishment(
       'sans_mode',
