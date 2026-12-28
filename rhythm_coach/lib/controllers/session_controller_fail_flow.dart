@@ -200,10 +200,8 @@ extension FailFlowOrchestrator on SessionController {
   Future<void> _triggerMusicalFail() async {
     _traceFail();
     final track = session.music!;
-    _hadFailThisSession = true;
     _playedAtLastFail = playedElapsed;
     _stamina.onFail();
-    _saliva.onFail();
     _currentHoldFullDuration = 0;
     _disarmHoldVerifier();
     final breath = track.beatPeriod * SessionController._musicBreathBeats;
