@@ -1,28 +1,9 @@
 part of 'session_controller.dart';
 
-// ─── Break scénarisé ──────────────────────────────────────────────────────
-//
-// Pause active de récup. Le générateur a déjà laissé un *trou d'effort*
-// dans l'enveloppe (aucun step entre `break.time` et `break.endTime`) ; le
-// runtime se contente de geler le moteur d'effort sur cette fenêtre et de
-// jouer une dramaturgie de récup :
-//
-//   entrée  → pause du beep + phrase « on souffle », ou, si la pause change de
-//             position, application de la pose + phrase de pose + attente de
-//             mise en place
-//   pendant → ordres espacés (« bois une gorgée », « respire »…)
-//   reprise → phrase de reprise, puis le step d'effort posé par le générateur
-//             juste après le trou reconfigure le beep.
-//
-// Contrairement au flow fail, l'horloge `elapsed` continue de tourner : la
-// machine est donc pilotée par tick (`_updateBreakPhase`, appelée dans
-// `_onTick`), sans flow async. Les extensions Dart ne portant pas de champs,
-// l'état vit sur `SessionController`.
+// L'horloge de séance tourne pendant un break, contrairement au flow fail :
+// pilotage par tick, sans flow async. L'état vit sur `SessionController`.
 
 extension BreakSequencer on SessionController {
-  /// Pilote la machine du break à chaque tick. Entrée dans la fenêtre du
-  /// prochain break, énoncé des ordres espacés en cours, sortie à
-  /// `break.endTime`. No-op si la session n'a pas de break.
   void _updateBreakPhase() {
     _waitForResumePhrase();
     final breaks = _session.breaks;
@@ -41,8 +22,7 @@ extension BreakSequencer on SessionController {
     if (_nextBreakIndex >= breaks.length) return;
     final next = breaks[_nextBreakIndex];
     if (now >= next.endTime) {
-      // Fenêtre déjà entièrement dépassée (cas dégénéré : saut de timeline,
-      // bouton debug). On ne gèle pas après coup — on jette ce break.
+      // Fenêtre dépassée par un saut de timeline : geler après coup n'a pas de sens.
       _nextBreakIndex++;
       return;
     }
@@ -51,12 +31,7 @@ extension BreakSequencer on SessionController {
     }
   }
 
-  /// Entrée dans un break : gèle le loop d'effort (pause beep + disarm caméra)
-  /// et énonce la phrase d'entrée, ou celle du changement de pose si le break
-  /// en porte un — une seule phrase, la seconde couperait la première. La
-  /// nouvelle pose est posée ici et, hors `free`, la pause attend la mise en
-  /// place. `_breakActive` coupe l'accrual d'effort et les commentaires
-  /// aléatoires (cf. `_onTick` / `_fireRandomComment`).
+  /// Une seule phrase : celle de la pose couperait celle d'entrée.
   void _enterBreak(ScriptedBreak b) {
     _breakActive = true;
     _activeBreak = b;
@@ -66,6 +41,7 @@ extension BreakSequencer on SessionController {
     _disarmHoldVerifier();
     unawaited(_beep.pause());
     final newPose = b.newPose;
+    _traceMoment('break', {if (newPose != null) 'pose': newPose.name});
     if (newPose != null) _currentPose = newPose;
     final bank = _phraseBank;
     final phrase = newPose != null
@@ -77,9 +53,6 @@ extension BreakSequencer on SessionController {
     _notify();
   }
 
-  /// Énonce un ordre de break si l'intervalle est écoulé et que le TTS est
-  /// libre. Les ordres viennent du pool global `break_orders` (jamais
-  /// « tiens/hold/halten » — réservés au pool hold).
   void _maybeFireBreakOrder() {
     final bank = _phraseBank;
     if (bank == null) return;
@@ -93,10 +66,8 @@ extension BreakSequencer on SessionController {
     _speakScripted(order);
   }
 
-  /// Passe la pause en cours : saute la timeline à sa fin et enchaîne sur la
-  /// reprise. Le saut fait tomber le gel de posture (`timelineOffset` a
-  /// augmenté) : si la joueuse n'avait pas encore validé sa mise en place, on
-  /// la réclame à nouveau. No-op hors pause.
+  /// Le saut fait tomber le gel de posture : une mise en place non validée
+  /// est réclamée à nouveau.
   void skipBreak() {
     final b = _activeBreak;
     if (!_breakActive || b == null) return;
@@ -107,10 +78,8 @@ extension BreakSequencer on SessionController {
     if (stillPlacing) _enterAwaitReady();
   }
 
-  /// Déclenche le prochain changement de position seul : annonce, coupure du
-  /// bip et attente de mise en place. Le step posé à `change.time` relance
-  /// l'effort après la validation ; si un saut de timeline l'a déjà consommé,
-  /// le changement est abandonné plutôt que de laisser la séance muette.
+  /// Un changement dont le step a déjà été consommé par un saut de timeline
+  /// est abandonné : sinon la séance resterait muette.
   void _updatePostureChange() {
     final changes = _session.postureChanges;
     if (_nextPostureChangeIndex >= changes.length) return;
@@ -124,6 +93,7 @@ extension BreakSequencer on SessionController {
       return;
     }
     _currentPose = change.pose;
+    _traceMoment('posture', {'pose': change.pose.name});
     _disarmHoldVerifier();
     unawaited(_beep.pause());
     final phrase = _phraseBank?.pickPostureChange(change.pose, _random);
@@ -131,18 +101,16 @@ extension BreakSequencer on SessionController {
     _enterAwaitReady();
   }
 
-  /// Tire un intervalle d'ordre dans [min, max] (cadence irrégulière).
   int _pickBreakOrderInterval() =>
       SessionController._breakOrderMinIntervalSeconds +
       _random.nextInt(SessionController._breakOrderMaxIntervalSeconds -
           SessionController._breakOrderMinIntervalSeconds +
           1);
 
-  /// Sortie d'un break : énonce la phrase de reprise et relâche
-  /// `_breakActive`. Le beep n'est PAS restauré ici : `_checkSteps` applique
-  /// le step d'effort que le générateur a posé à `break.endTime` une fois la
-  /// phrase de reprise dite, l'horloge de séance gelée d'ici là.
+  /// Le beep n'est pas restauré ici : `_checkSteps` applique le step posé à
+  /// `break.endTime` une fois la phrase de reprise dite.
   void _exitBreak() {
+    _traceMoment('breakEnd');
     _breakActive = false;
     _activeBreak = null;
     final resume = _phraseBank?.pickBreakResume(_random);
@@ -166,10 +134,7 @@ extension BreakSequencer on SessionController {
     _resumeTicks = _awaitingResumePhrase ? ticks + 1 : null;
   }
 
-  /// Pose enseignée par une **milestone posture**, fixée dès l'entrée dans sa
-  /// fenêtre et **gardée** ensuite (le script dit « reste à genoux »), comme
-  /// un break qui impose une pose durable. Appelée dans `_onTick` après `_updateBreakPhase`
-  /// (fenêtres disjointes) et avant `_checkSteps`.
+  /// Après `_updateBreakPhase` (fenêtres disjointes), avant `_checkSteps`.
   void _updateMilestonePose() {
     final id = currentMilestoneIdInWindow;
     if (id == null) return;

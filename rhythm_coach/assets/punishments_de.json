@@ -79,5 +79,60 @@
         {"time": 18, "text": "Schneller, Schlampe."}
       ]
     }
+  ],
+  "mini_punishments": [
+    {
+      "id": "mini_gorge",
+      "name": "Mini Kehle",
+      "duration_seconds": 12,
+      "steps": [
+        {"time": 0, "text": "Überraschungsstrafe. Kehle, sofort.", "mode": "rhythm", "from": "throat", "to": "full", "bpm": 70},
+        {"time": 6, "text": "Steck es weg."}
+      ]
+    },
+    {
+      "id": "mini_hold_gorge",
+      "name": "Mini Kehlen-Hold",
+      "duration_seconds": 8,
+      "steps": [
+        {"time": 0, "text": "Überraschung. Halt ihn in der Kehle.", "mode": "hold", "to": "throat", "duration": 5}
+      ]
+    },
+    {
+      "id": "mini_biffle",
+      "name": "Mini Schwanzschläge",
+      "duration_seconds": 10,
+      "steps": [
+        {"time": 0, "text": "Überraschung. Schwanzschläge, hör nicht auf.", "mode": "biffle", "bpm": 70},
+        {"time": 5, "text": "Härter, Schlampe."}
+      ]
+    },
+    {
+      "id": "mini_lick_lent",
+      "name": "Mini Langsam Lecken",
+      "duration_seconds": 16,
+      "steps": [
+        {"time": 0, "text": "Überraschung. Leck langsam, hör nicht auf.", "mode": "lick", "from": "tip", "to": "full", "bpm": 55},
+        {"time": 8, "text": "Spuck drauf und mach weiter."}
+      ]
+    },
+    {
+      "id": "mini_cadence",
+      "name": "Mini Tempo",
+      "duration_seconds": 14,
+      "steps": [
+        {"time": 0, "text": "Überraschung. Schnelles Tempo, bleib im Takt.", "mode": "rhythm", "from": "head", "to": "throat", "bpm": 125},
+        {"time": 7, "text": "Schneller."}
+      ]
+    },
+    {
+      "id": "mini_bout",
+      "name": "Mini Spitze",
+      "duration_seconds": 12,
+      "steps": [
+        {"time": 0, "text": "Überraschung. Nur die Spitze, hör nicht auf.", "mode": "rhythm", "from": "tip", "to": "head", "bpm": 80},
+        {"time": 6, "text": "Mach weiter, Schlampe, nicht langsamer werden."}
+      ]
+    }
   ]
 }

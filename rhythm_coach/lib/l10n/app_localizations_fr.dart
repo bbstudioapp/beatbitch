@@ -480,6 +480,14 @@ class AppLocalizationsFr extends AppLocalizations {
       'Désactivé par défaut — ils peuvent contenir un prénom réel.';
 
   @override
+  String get profileDiagnosticIncludeSessionTraces =>
+      'Joindre le détail des séances';
+
+  @override
+  String get profileDiagnosticIncludeSessionTracesSubtitle =>
+      'Désactivé par défaut — le déroulé de tes 100 dernières séances : consignes, pauses, « JE PEUX PAS », sorties.';
+
+  @override
   String get profileDiagnosticShareButton => 'Partager';
 
   @override

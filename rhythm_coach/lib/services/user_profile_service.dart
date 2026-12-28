@@ -9,13 +9,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/anatomy_profile.dart';
 import 'locale_service.dart';
 
-/// Profil utilisateur : prénom optionnel + liste de surnoms personnalisés.
-///
-/// Le placeholder `{name}` dans toute phrase TTS est remplacé par un tirage
-/// aléatoire dans le pool (prenom si défini ∪ surnoms par défaut + custom).
-/// Le tirage se fait à chaque appel de `pickName()` — donc deux occurrences
-/// de `{name}` dans la même phrase peuvent renvoyer des surnoms différents
-/// (volontaire : variété).
 class UserProfileService extends ChangeNotifier {
   static const String _prenomKey = 'user_profile_prenom';
   static const String _customNicknamesKey = 'user_profile_custom_nicknames';
@@ -27,8 +20,6 @@ class UserProfileService extends ChangeNotifier {
   String _nicknamesAssetPathFor(String lang) =>
       lang == 'fr' ? _nicknamesAssetPathDefault : 'assets/nicknames_$lang.json';
 
-  /// Fallback ultime si l'utilisateur a tout vidé. Évite que `{name}`
-  /// disparaisse complètement et laisse une phrase tronquée.
   static const String _emptyFallback = 'salope';
 
   final Random _rng;
@@ -57,12 +48,8 @@ class UserProfileService extends ChangeNotifier {
   List<String> get customNicknames => List.unmodifiable(_customNicknames);
   Set<String> get disabledDefaults => Set.unmodifiable(_disabledDefaults);
 
-  /// Profil anatomique courant. Reconstruit à chaque appel (objet value
-  /// immuable, peu coûteux). Les listeners du service sont notifiés au
-  /// changement → `AnimatedBuilder` côté UI suffit pour réagir.
   AnatomyProfile get anatomy => AnatomyProfile(hasBalls: _anatomyHasBalls);
 
-  /// Pool effectif utilisé pour le tirage aléatoire.
   List<String> get activePool {
     final pool = <String>[];
     if (_prenom != null && _prenom!.isNotEmpty) pool.add(_prenom!);
@@ -81,7 +68,7 @@ class UserProfileService extends ChangeNotifier {
     _customNicknames = prefs.getStringList(_customNicknamesKey) ?? const [];
     _disabledDefaults =
         (prefs.getStringList(_disabledDefaultsKey) ?? const []).toSet();
-    _anatomyHasBalls = prefs.getBool(_anatomyHasBallsKey) ?? true;
+    _anatomyHasBalls = _hasBallsFrom(prefs);
 
     await _loadDefaultsForCurrentLocale();
 
@@ -174,6 +161,14 @@ class UserProfileService extends ChangeNotifier {
     await prefs.setStringList(_customNicknamesKey, _customNicknames);
   }
 
+  static bool _hasBallsFrom(SharedPreferences prefs) =>
+      prefs.getBool(_anatomyHasBallsKey) ?? true;
+
+  static Future<AnatomyProfile> loadPersistedAnatomy() async {
+    final prefs = await SharedPreferences.getInstance();
+    return AnatomyProfile(hasBalls: _hasBallsFrom(prefs));
+  }
+
   Future<void> setAnatomyHasBalls(bool value) async {
     if (_anatomyHasBalls == value) return;
     _anatomyHasBalls = value;
@@ -182,32 +177,18 @@ class UserProfileService extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Renvoie un nom à utiliser pour substituer `{name}`. Un tirage par appel.
   String pickName() {
     final pool = activePool;
     if (pool.isEmpty) return _emptyFallback;
     return pool[_rng.nextInt(pool.length)];
   }
 
-  /// Substitue les occurrences de `{name}` par un tirage du pool actif.
-  /// Capture l'espace qui précède pour le retirer aussi quand on supprime
-  /// la balise — sinon on laisse un double espace.
-  ///
-  /// **Une fois sur deux**, `{name}` est purement effacé : trop d'appels
-  /// à la suite donnaient l'impression que la coach martelait toujours
-  /// le surnom, ce qui devient mécanique. Le tirage 1/2 garde de la
-  /// variété sans casser les phrases construites autour du placeholder.
-  ///
-  /// `{coach}` sans override coach → effacé proprement (espace avalé).
-  /// L'override coach (cf. `Coach.buildTextResolver`) prend la main.
   String resolve(String text) {
     if (!text.contains('{')) return text;
     return text.replaceAllMapped(
       RegExp(r'\s?\{\s*name\s*\}', caseSensitive: false),
       (m) {
-        // Si on tire « strip », on jette aussi l'espace capturé.
         if (_rng.nextBool()) return '';
-        // Préserve l'espace original si présent dans la capture.
         final hadSpace = m.group(0)?.startsWith(' ') ?? false;
         return hadSpace ? ' ${pickName()}' : pickName();
       },

@@ -9,34 +9,21 @@ import 'capability_axis.dart';
 import 'capability_history.dart';
 import 'locale_service.dart';
 import 'profile_reconciliation.dart';
+import 'proven_depth_reconciliation.dart';
+import 'session_trace_store.dart';
 import 'tts_service.dart';
 
-/// Inverse de [DiagnosticExportService] : réécrit l'état persisté
-/// (`SharedPreferences`) à partir d'un payload au **format d'export**.
-///
-/// Usage : **debug uniquement** (chargement de profils pré-fabriqués depuis
-/// `assets/debug/profiles/`, cf. `DebugProfilesSection`). Ne vérifie PAS le
-/// champ `integrity` — les presets sont des assets de confiance, et
-/// l'intégrité anti-corruption n'a de sens que pour un fichier transmis.
-///
-/// **Déterministe** : on efface d'abord toutes les clés gérées (`_clearManaged`)
-/// puis on réécrit celles présentes dans le payload. Charger un preset produit
-/// donc toujours le même état, sans résidu d'un chargement précédent.
-///
-/// **Restart requis** : les services (MilestoneService, CapabilityService,
-/// StatsService…) sont des singletons qui lisent les prefs au démarrage. Les
-/// écritures ne prennent effet qu'au prochain lancement de l'app.
 class DiagnosticImportService {
   final SharedPreferences _prefs;
+  final SessionTraceStore _traces;
   final List<Future<void>> _ops = <Future<void>>[];
 
-  DiagnosticImportService(this._prefs);
+  DiagnosticImportService(this._prefs, {SessionTraceStore? traces})
+      : _traces = traces ?? SessionTraceStore.instance;
 
   static Future<DiagnosticImportService> create() async =>
       DiagnosticImportService(await SharedPreferences.getInstance());
 
-  /// Applique le [payload] (Map désérialisée d'un JSON au format export).
-  /// Attend la persistance de toutes les écritures avant de rendre la main.
   Future<void> apply(Map<String, dynamic> payload) async {
     await _clearManaged();
 
@@ -63,11 +50,13 @@ class DiagnosticImportService {
     _surprise(_map(payload['surprise']));
     _settings(_map(payload['settings']));
     _consent(_map(payload['consent']));
+    final traces = _map(payload['sessionTraces'])['sessions'];
+    if (traces is List) {
+      _ops.add(_traces.replaceAll(_entries(traces)));
+    }
 
     await Future.wait(_ops);
   }
-
-  // ── sections ─────────────────────────────────────────────────────────
 
   void _career(Map<String, dynamic> j) {
     _int('career.max_level', j['maxLevel']);
@@ -159,23 +148,6 @@ class DiagnosticImportService {
         'user_profile_disabled_default_nicknames', j['disabledDefaults']);
   }
 
-  /// Repose les réglages de voix **tels quels** : une voix absente du nouvel
-  /// appareil retombe sur le repli silencieux de la séance, et la préférence
-  /// reste en base pour reprendre effet si la voix réapparaît. Rien à valider
-  /// ici, donc.
-  ///
-  /// `source` n'est jamais lu : il n'existe que pour le lecteur humain. Ni
-  /// `platform`, qui dit de quel moteur vient l'identifiant mais ne change
-  /// rien à ce qu'on écrit : reposer sur un autre moteur une voix qui n'y
-  /// existe pas tombe sur le même repli silencieux qu'une voix désinstallée,
-  /// et filtrer ferait disparaître les réglages d'un export chargé pour
-  /// diagnostic depuis une autre machine. Une entrée « automatique » porte
-  /// `voice: null`, que [_string] ignore — et une clé absente *est* le mode
-  /// automatique.
-  ///
-  /// Les clés sont composées via [TtsService] à partir du `coachId` et de la
-  /// langue portés par l'entrée : un id inconnu du catalogue (export d'une
-  /// version plus récente) se repose donc sans traitement particulier.
   void _voice(Map<String, dynamic> j) {
     _double(TtsService.userRateKey, j['rate']);
     _double(TtsService.userPitchKey, j['pitch']);
@@ -188,9 +160,7 @@ class DiagnosticImportService {
       final lang = e['language'];
       if (id is String && lang is String) {
         _string(TtsService.coachVoiceKey(id, lang), e['voice']);
-        // Le même couple est porté par chaque entrée de langue de ce coach :
-        // réécrire la même valeur est sans effet, et un export qui n'aurait
-        // gardé qu'une seule de ses langues repose quand même le réglage.
+        // Couple répété sur chaque langue du coach : la réécriture est idempotente.
         _double(TtsService.coachRateKey(id), e['rate']);
         _double(TtsService.coachPitchKey(id), e['pitch']);
       }
@@ -217,8 +187,6 @@ class DiagnosticImportService {
     _bool('debug.skip_session_button', j['skipSessionButton']);
     _bool('pref.show_background_media', j['showBackgroundMedia']);
     _bool('pref.show_session_remaining_time', j['showSessionRemainingTime']);
-    // Champ hors-export : les presets debug peuvent piloter le réglage
-    // « Postures imposées et pauses » directement (`pref.scripted_breaks`).
     _bool('pref.scripted_breaks', j['scriptedBreaks']);
   }
 
@@ -226,8 +194,6 @@ class DiagnosticImportService {
     _bool('app.adult_consent_accepted', j['adultConsentAccepted']);
     _bool('onboarding.shown', j['onboardingShown']);
   }
-
-  // ── effacement des clés gérées (pour un chargement déterministe) ───────
 
   Future<void> _clearManaged() async {
     final keys = <String>{
@@ -300,41 +266,23 @@ class DiagnosticImportService {
       'pref.show_session_remaining_time',
       'app.adult_consent_accepted',
       'onboarding.shown',
-      // Le profil importé remplace l'existant : il doit être réconcilié
-      // comme n'importe quel profil chargé, donc au redémarrage qui suit
-      // l'import. Garder le drapeau posé ferait entrer un profil dérivé
-      // sans jamais le rattraper.
+      // Drapeaux effacés, sinon la réconciliation ne repasserait jamais sur l'import.
       ProfileReconciliation.flagKey,
       ProfileReconciliation.reportKey,
       ProfileReconciliation.ranAtKey,
+      ProvenDepthReconciliation.flagKey,
+      ProvenDepthReconciliation.reportKey,
+      ProvenDepthReconciliation.ranAtKey,
     };
     for (final k in keys) {
       await _prefs.remove(k);
     }
   }
 
-  /// Une section `voice` **exploitable** : une Map portant au moins une des
-  /// deux listes d'entrées. C'est ce qui conditionne l'effacement préalable
-  /// (cf. [_clearVoiceKeys]) — effacer sans rien pouvoir reposer derrière
-  /// viderait les réglages en silence, alors que le payload n'a rien dit sur
-  /// la voix. Écarte donc `{}`, une chaîne, un nombre, une liste, `null`.
   static bool _carriesVoiceSettings(dynamic v) =>
       v is Map && (v['default'] is List || v['coaches'] is List);
 
-  /// Efface les réglages de voix, **seulement** quand le payload en porte
-  /// (cf. [apply]) — à la différence des autres sections, effacées sans
-  /// condition.
-  ///
-  /// Pourquoi cette exception : tout export porte
-  /// une section `voice`, donc charger l'export d'une utilisatrice repose
-  /// bien son état vocal exact — sans quoi on diagnostiquerait un problème
-  /// de voix en entendant ses propres réglages. Un payload qui n'en parle
-  /// pas (preset debug d'`assets/debug/profiles/`, export ancien)
-  /// ne gère pas les voix : les effacer changerait silencieusement la voix
-  /// de la machine, et le repli est justement muet en séance.
-  ///
-  /// Énumération par **composition** (catalogue × langues supportées), jamais
-  /// par filtrage-parsing des clés : un `coachId` peut contenir un point.
+  /// Énumération par composition, jamais par parsing : un `coachId` peut contenir un point.
   Future<void> _clearVoiceKeys() async {
     await _prefs.remove(TtsService.userRateKey);
     await _prefs.remove(TtsService.userPitchKey);
@@ -348,8 +296,6 @@ class DiagnosticImportService {
       }
     }
   }
-
-  // ── writers typés (ignorent silencieusement les valeurs absentes/nulles) ─
 
   void _int(String key, dynamic v) {
     if (v is num) _ops.add(_prefs.setInt(key, v.toInt()));

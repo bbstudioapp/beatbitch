@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:beat_bitch/career/models/phrase_bank.dart';
 import 'package:beat_bitch/controllers/session_controller.dart';
+import 'package:beat_bitch/main.dart' show milestoneService;
 import 'package:beat_bitch/models/final_category.dart';
 import 'package:beat_bitch/models/punishment.dart';
 import 'package:beat_bitch/models/session.dart';
@@ -461,7 +462,7 @@ void main() {
     expect(t.ctrl.failPhase, FailPhase.breath);
     expect(t.ctrl.canTriggerFail, isFalse,
         reason: 'pas de second appui pendant le souffle');
-    expect(t.ctrl.hadFailThisSession, isTrue);
+    expect(t.ctrl.hadFailThisSession, isFalse);
     expect(t.beep.appliedSteps.skip(applied).map((s) => s.mode),
         [SessionMode.breath],
         reason: 'le souffle passe par le BeepEngine');
@@ -713,7 +714,7 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 100));
     expect(t.ctrl.state, SessionState.finished);
     expect(t.ctrl.isMusicBreathing, isFalse);
-    expect(t.ctrl.hadFailThisSession, isTrue);
+    expect(t.ctrl.hadFailThisSession, isFalse);
 
     t.ctrl.dispose();
   }, timeout: const Timeout(Duration(seconds: 20)));
@@ -949,6 +950,70 @@ void main() {
         reason: 'le souffle s\'est terminé pendant la pause');
     expect(t.beep.appliedSteps.length, applied);
     expect(t.port.plays, plays);
+
+    await t.ctrl.stop();
+  }, timeout: const Timeout(Duration(seconds: 20)));
+
+  test(
+      'un JE PEUX PAS musical ne laisse aucune trace : profil enregistré, '
+      'milestone et badges identiques à une séance sans échec', () async {
+    Future<({Map<String, Object?> prefs, bool failed})> play(
+      String milestoneId, {
+      required bool fail,
+    }) async {
+      SharedPreferences.setMockInitialValues({'stats.humiliation_level': 10.0});
+      final t = build(
+        session: Session(
+          id: 'musique-test-trace',
+          name: 'musique-test-trace',
+          description: '',
+          durationSeconds: 100,
+          defaultMode: SessionMode.rhythm,
+          steps: steps,
+          music: track,
+          milestoneId: milestoneId,
+          finalStepTime: 60,
+        ),
+      );
+      await t.ctrl.start();
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      // 50 s + souffle (~7,9 s) : aucun step avalé, donc aucun mode non joué.
+      await at(t.port, t.ctrl, 50);
+      if (fail) await t.ctrl.triggerFail();
+      await at(t.port, t.ctrl, 58);
+      await at(t.port, t.ctrl, 99);
+      await at(t.port, t.ctrl, 100.2);
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      expect(t.ctrl.state, SessionState.finished);
+      expect(milestoneService.isCompleted(milestoneId), isTrue,
+          reason: 'la milestone de la séance doit être acquittée');
+      final prefs = await SharedPreferences.getInstance();
+      final saved = {for (final k in prefs.getKeys()) k: prefs.get(k)}
+        ..remove('career.milestones_completed')
+        ..remove('stats.total_seconds');
+      final failed = t.ctrl.hadFailThisSession;
+      t.ctrl.dispose();
+      return (prefs: saved, failed: failed);
+    }
+
+    final clean = await play('trace-propre', fail: false);
+    final abandoned = await play('trace-abandon', fail: true);
+
+    expect(clean.prefs['stats.sessions_no_fail_streak'], 1,
+        reason: 'la séance de référence est bien « propre »');
+    expect(abandoned.failed, isFalse);
+    expect(abandoned.prefs, clean.prefs);
+  }, timeout: const Timeout(Duration(seconds: 30)));
+
+  test('un JE PEUX PAS musical ne vide pas la salive', () async {
+    final t = build();
+    await t.ctrl.start();
+    await at(t.port, t.ctrl, 20);
+    final before = t.ctrl.saliva.value;
+    expect(before, greaterThan(0));
+
+    await t.ctrl.triggerFail();
+    expect(t.ctrl.saliva.value, before);
 
     await t.ctrl.stop();
   }, timeout: const Timeout(Duration(seconds: 20)));

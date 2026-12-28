@@ -479,6 +479,14 @@ class AppLocalizationsEs extends AppLocalizations {
       'Desactivado por defecto — pueden contener un nombre real.';
 
   @override
+  String get profileDiagnosticIncludeSessionTraces =>
+      'Adjuntar el detalle de las sesiones';
+
+  @override
+  String get profileDiagnosticIncludeSessionTracesSubtitle =>
+      'Desactivado por defecto — el desarrollo de tus 100 últimas sesiones: consignas, pausas, «NO PUEDO», salidas.';
+
+  @override
   String get profileDiagnosticShareButton => 'Compartir';
 
   @override

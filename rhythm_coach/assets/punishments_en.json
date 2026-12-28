@@ -79,5 +79,60 @@
         {"time": 18, "text": "Faster, slut."}
       ]
     }
+  ],
+  "mini_punishments": [
+    {
+      "id": "mini_gorge",
+      "name": "Mini Throat",
+      "duration_seconds": 12,
+      "steps": [
+        {"time": 0, "text": "Surprise punishment. Throat, right now.", "mode": "rhythm", "from": "throat", "to": "full", "bpm": 70},
+        {"time": 6, "text": "Take it."}
+      ]
+    },
+    {
+      "id": "mini_hold_gorge",
+      "name": "Mini Throat Hold",
+      "duration_seconds": 8,
+      "steps": [
+        {"time": 0, "text": "Surprise. Hold it in your throat.", "mode": "hold", "to": "throat", "duration": 5}
+      ]
+    },
+    {
+      "id": "mini_biffle",
+      "name": "Mini Cock Slaps",
+      "duration_seconds": 10,
+      "steps": [
+        {"time": 0, "text": "Surprise. Cock slaps, don't stop.", "mode": "biffle", "bpm": 70},
+        {"time": 5, "text": "Harder, slut."}
+      ]
+    },
+    {
+      "id": "mini_lick_lent",
+      "name": "Mini Slow Lick",
+      "duration_seconds": 16,
+      "steps": [
+        {"time": 0, "text": "Surprise. Lick, slowly, don't stop.", "mode": "lick", "from": "tip", "to": "full", "bpm": 55},
+        {"time": 8, "text": "Spit on it and keep going."}
+      ]
+    },
+    {
+      "id": "mini_cadence",
+      "name": "Mini Pace",
+      "duration_seconds": 14,
+      "steps": [
+        {"time": 0, "text": "Surprise. Fast pace, keep going.", "mode": "rhythm", "from": "head", "to": "throat", "bpm": 125},
+        {"time": 7, "text": "Faster."}
+      ]
+    },
+    {
+      "id": "mini_bout",
+      "name": "Mini Tip",
+      "duration_seconds": 12,
+      "steps": [
+        {"time": 0, "text": "Surprise. Just the tip, don't stop.", "mode": "rhythm", "from": "tip", "to": "head", "bpm": 80},
+        {"time": 6, "text": "Keep going, slut, don't slow down."}
+      ]
+    }
   ]
 }
