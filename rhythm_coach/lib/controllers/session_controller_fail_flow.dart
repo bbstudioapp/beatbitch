@@ -380,6 +380,7 @@ extension FailFlowOrchestrator on SessionController {
     _finishMusicStarted = false;
     unawaited(_ambience.fadeOutFinishMusic(
         duration: const Duration(milliseconds: 600)));
+    _punishmentAbandoned = false;
     _disarmHoldVerifier();
     _stopwatch.stop();
     _ticker?.cancel();
@@ -409,7 +410,6 @@ extension FailFlowOrchestrator on SessionController {
       if (_failGen == myGen) {
         _failPhase = null;
         _currentPunishment = null;
-        _punishmentAbandoned = false;
         _failActive = false;
         _notify();
       }

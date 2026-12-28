@@ -15,8 +15,10 @@ import 'package:beat_bitch/models/session_step.dart';
 import 'package:beat_bitch/services/ambience_engine.dart';
 import 'package:beat_bitch/services/beep_engine.dart';
 import 'package:beat_bitch/services/capability_axis.dart';
+import 'package:beat_bitch/services/humiliation_engine.dart';
 import 'package:beat_bitch/services/music_clock.dart';
 import 'package:beat_bitch/services/music_engine.dart';
+import 'package:beat_bitch/services/obedience_engine.dart';
 import 'package:beat_bitch/services/punishment_loader.dart';
 import 'package:beat_bitch/services/random_comments_loader.dart';
 import 'package:beat_bitch/services/saliva_engine.dart';
@@ -1042,6 +1044,63 @@ void main() {
             containsPair('surprise', true)));
     expect(moment(trace, 'finish')['fail'], isTrue,
         reason: 'un « JE PEUX PAS » pendant une punition est un craquage');
+  }, timeout: const Timeout(Duration(seconds: 30)));
+
+  test(
+      'punition surprise jouée en entier après une punition abandonnée : '
+      'récompensée, et notée sans abandon', () async {
+    final store = storeIn(tmp);
+    final ctrl = build(_singleSession, store: store);
+    await ctrl.start();
+    final failing = ctrl.triggerFail();
+    await waitUntil(() => ctrl.failPhase == FailPhase.punishment);
+    expect(ctrl.failPhase, FailPhase.punishment);
+    await ctrl.triggerFail();
+    await failing;
+    ctrl.obedience.seed(20);
+    ctrl.humiliation.seed(career: 0, session: 20);
+    await ctrl.debugRunMiniPunishment(_punishments.punishments.single);
+    final obedience = ctrl.obedience.score;
+    final humiliation = ctrl.humiliation.sessionScore;
+    await ctrl.stop();
+    await store.flush();
+    final ends = [
+      for (final m in momentsOf(await onlyTrace(store)))
+        if (m['e'] == 'punishmentEnd') m['abandoned'] ?? false
+    ];
+    expect({
+      'obéissance': obedience,
+      'humiliation': humiliation,
+      'abandons': ends,
+    }, {
+      'obéissance': 20 + ObedienceEngine.bumpPunishmentCompleted,
+      'humiliation': 20 + HumiliationEngine.bumpPunishmentCompleted,
+      'abandons': [true, false],
+    });
+  }, timeout: const Timeout(Duration(seconds: 30)));
+
+  test(
+      'punition surprise vraiment abandonnée : pénalisée sans récompense, et '
+      'notée abandonnée', () async {
+    final store = storeIn(tmp);
+    final ctrl = build(_jumpSession, store: store);
+    await ctrl.start();
+    ctrl.obedience.seed(20);
+    ctrl.humiliation.seed(career: 0, session: 20);
+    final surprise =
+        ctrl.debugRunMiniPunishment(_punishments.punishments.single);
+    await waitUntil(() => ctrl.failPhase == FailPhase.punishment);
+    expect(ctrl.failPhase, FailPhase.punishment);
+    await ctrl.triggerFail();
+    await surprise;
+    final obedience = ctrl.obedience.score;
+    final humiliation = ctrl.humiliation.sessionScore;
+    await ctrl.stop();
+    await store.flush();
+    expect(
+        moment(await onlyTrace(store), 'punishmentEnd')['abandoned'], isTrue);
+    expect(obedience, 20 - 2 * ObedienceEngine.malusPunishmentAbandoned);
+    expect(humiliation, 20 - 2 * HumiliationEngine.malusPunishmentAbandoned);
   }, timeout: const Timeout(Duration(seconds: 30)));
 
   test(
