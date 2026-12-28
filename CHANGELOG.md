@@ -19,7 +19,7 @@ Version de correction : la profondeur ne redescend plus sur un « JE PEUX PAS »
 - **La tenue au fond progresse de nouveau** — elle passait toujours après les autres et n'avait presque jamais son tour.
 - **Les défis de profondeur** — ils font jouer exactement la profondeur qu'ils valident, et n'en proposent plus une que tu n'as pas débloquée.
 - **Mains désactivées** — ni la séance ni les défis ne cherchent plus à faire progresser la main ou la biffle quand tu les as coupées.
-- **Profil sans boules** — le réglage est respecté partout, y compris en mode Surprise. À l'inverse, gober les boules, une fois débloqué, sort enfin en carrière.
+- **Profil sans boules** — les nouvelles séances respectent le réglage, y compris en mode Surprise. À l'inverse, gober les boules, une fois débloqué, sort enfin en carrière.
 - **Voix introuvable sur certains téléphones Android** — à partir d'Android 11, le système pouvait cacher à l'app le moteur vocal du téléphone : aucune voix proposée, et une coach qui pouvait rester muette. L'app demande maintenant explicitement à y accéder, sans autorisation supplémentaire.
 
 ## [0.7.0] — 2026-10-30
