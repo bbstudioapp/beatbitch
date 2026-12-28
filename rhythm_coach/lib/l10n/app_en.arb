@@ -202,6 +202,8 @@
   "profileDiagnosticItemBadges": "Badges: the tiers you've unlocked.",
   "profileDiagnosticIncludeNicknames": "Include my custom nicknames",
   "profileDiagnosticIncludeNicknamesSubtitle": "Off by default — they may contain a real first name.",
+  "profileDiagnosticIncludeSessionTraces": "Attach session details",
+  "profileDiagnosticIncludeSessionTracesSubtitle": "Off by default — how your last 100 sessions went: commands, pauses, “I CAN'T”, exits.",
   "profileDiagnosticShareButton": "Share",
   "profileDiagnosticSaveButton": "Save",
   "profileDiagnosticDownloadButton": "Download",

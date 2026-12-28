@@ -16,21 +16,10 @@ import '../services/hold_verifier.dart';
 import '../services/punishment_loader.dart';
 import '../services/random_comments_loader.dart';
 import '../services/tts_service.dart';
+import '../services/user_profile_service.dart';
 import '../theme/app_theme.dart';
 import 'session_screen.dart';
 
-/// Écran de test isolé pour le tracking caméra des holds.
-///
-/// Pipeline :
-/// 1. Demande la permission caméra.
-/// 2. Initialise [CameraMotionDetector].
-/// 3. L'utilisateur calibre (10 s de mouvements amples).
-/// 4. L'utilisateur lance la session de test (5 holds successifs).
-/// 5. Pendant la session, [HoldVerifier] vérifie chaque hold et le coach
-///    rappelle vocalement quand la position dérive trop longtemps.
-///
-/// Ne touche pas au flow scénario/carrière : tout est créé localement et
-/// libéré au pop de l'écran.
 class CameraTestScreen extends StatefulWidget {
   final TtsService tts;
   final BeepEngine beep;
@@ -55,13 +44,9 @@ class _CameraTestScreenState extends State<CameraTestScreen> {
   _Step _step = _Step.permission;
   String? _errorMessage;
 
-  // Live preview du tracking : utile pour vérifier visuellement que la
-  // calibration et la détection se comportent comme attendu avant de
-  // lancer la session.
   Position? _liveDepth;
   CalibrationResult? _calibration;
 
-  // Bundles requis par SessionScreen — chargés à l'init.
   Future<
       ({
         Session session,
@@ -78,14 +63,10 @@ class _CameraTestScreenState extends State<CameraTestScreen> {
 
   @override
   void dispose() {
-    // On ne dispose pas le détecteur : il appartient au singleton et reste
-    // disponible pour les sessions scénario/carrière. Juste détacher le
-    // callback live pour ne pas pousser de setState sur un widget unmounted.
+    // Le détecteur appartient au singleton : seul le callback est détaché, sinon setState après démontage.
     _detector?.onDepthChanged = null;
     super.dispose();
   }
-
-  // ── Bootstrap ────────────────────────────────────────────────────────
 
   Future<void> _bootstrap() async {
     final ok = await _service.ensureInitialized();
@@ -104,9 +85,6 @@ class _CameraTestScreenState extends State<CameraTestScreen> {
     };
     setState(() {
       _detector = detector;
-      // Si une calibration persistée a été rechargée par le service, on
-      // saute directement à l'état "calibré" pour permettre de relancer
-      // une session sans recalibrer.
       _step = detector.isCalibrated ? _Step.calibrated : _Step.ready;
     });
   }
@@ -124,8 +102,6 @@ class _CameraTestScreenState extends State<CameraTestScreen> {
     final randoms = await RandomCommentsLoader().load();
     return (session: session, punishments: punishments, randoms: randoms);
   }
-
-  // ── Actions ──────────────────────────────────────────────────────────
 
   Future<void> _calibrate() async {
     final detector = _detector;
@@ -167,6 +143,7 @@ class _CameraTestScreenState extends State<CameraTestScreen> {
     final bundleFuture = _testBundleFuture;
     if (detector == null || bundleFuture == null) return;
     final bundle = await bundleFuture;
+    final anatomy = await UserProfileService.loadPersistedAnatomy();
     if (!mounted) return;
 
     final verifier = HoldVerifier(
@@ -188,18 +165,15 @@ class _CameraTestScreenState extends State<CameraTestScreen> {
           introText: bundle.session.intro,
           holdVerifier: verifier,
           endButtonLabel: AppLocalizations.of(context).cameraReturnButton,
+          anatomy: anatomy,
         ),
       ),
     );
 
-    // Au retour de la session : on coupe la détection mais on garde la
-    // caméra active pour permettre un second test sans recalibrer.
     detector.stopDetection();
     if (!mounted) return;
     setState(() => _liveDepth = null);
   }
-
-  // ── UI ───────────────────────────────────────────────────────────────
 
   @override
   Widget build(BuildContext context) {

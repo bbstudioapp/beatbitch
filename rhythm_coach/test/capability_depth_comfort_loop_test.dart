@@ -264,8 +264,10 @@ void main() {
     });
   });
 
-  group('boucle complète — l\'échec redescend, il ne coince pas', () {
-    test('tap-out à chaque séance : la profondeur proposée suit', () async {
+  group('boucle complète — l\'échec bloque la montée sans faire redescendre',
+      () {
+    test('tap-out à chaque séance : la profondeur reste au cran tenu',
+        () async {
       final rounds = await _loop(
         comfort: _mid,
         best: _throat,
@@ -275,8 +277,9 @@ void main() {
       expect(rounds[0].tappedOut, isTrue,
           reason: 'le cran sondé l\'expose vraiment — sur origin/develop rien '
               'ne dépasse son comfort, elle n\'est jamais mise en difficulté');
-      expect(rounds.map((r) => r.comfort).toList(), [_head, 0, 0, 0],
-          reason: 'un tap-out imputé coûte un cran, plancher à 0');
+      expect(rounds.map((r) => r.comfort).toList(), [_mid, _mid, _mid, _mid],
+          reason: 'un tap-out sur le cran sondé ne retire pas de cran et '
+              'empêche la montée');
       for (final r in rounds) {
         expect(r.deepestRhythm, lessThanOrEqualTo(r.comfortBefore + 1),
             reason: 'la sonde ne propose jamais plus d\'un cran au-dessus du '
@@ -284,8 +287,7 @@ void main() {
       }
     });
 
-    test('tap-out puis reprise : throat récupéré 4 séances plus tard',
-        () async {
+    test('tap-out puis reprise : throat atteint à la 4ᵉ séance', () async {
       final rounds = await _loop(
         comfort: _mid,
         best: _throat,
@@ -293,10 +295,10 @@ void main() {
         tapOutOn: const {1},
       );
       expect(rounds.map((r) => r.comfort).toList(),
-          [_head, _head, _head, _mid, _throat, _throat],
-          reason: 'le tap-out casse la confiance (EMA vers 0) autant qu\'il '
-              'baisse le cran : il faut deux séances propres pour repasser '
-              'kDepthCranGate avant que les crans reviennent');
+          [_mid, _mid, _mid, _throat, _throat, _throat],
+          reason: 'le tap-out casse la confiance (EMA vers 0) sans retirer de '
+              'cran : il faut deux séances propres pour repasser '
+              'kDepthCranGate avant que le cran vienne');
     });
   });
 }

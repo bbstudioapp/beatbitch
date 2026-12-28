@@ -15,6 +15,7 @@ import '../../services/coach_phrases_loader.dart';
 import '../../services/hold_verifier.dart';
 import '../../services/punishment_loader.dart';
 import '../../services/random_comments_loader.dart';
+import '../../services/session_trace.dart';
 import '../../services/tts_service.dart';
 import '../../services/user_profile_service.dart';
 import '../../theme/app_theme.dart';
@@ -26,12 +27,6 @@ import '../services/custom_config_service.dart';
 import '../services/phrase_bank_loader.dart';
 import 'custom_config_editor_screen.dart';
 
-/// Écran d'accueil du mode « Custom » : liste des configurations
-/// sauvegardées (créer / modifier / dupliquer / supprimer / lancer) et
-/// orchestration des séances générées. Joue le rôle que `CareerScreen` tient
-/// pour la carrière : il possède le bundle de jeu, génère via
-/// `CareerSessionGenerator`, pousse `SessionScreen`, et enchaîne les cycles
-/// en mode non-stop (mécanisme d'encore).
 class CustomModeScreen extends StatefulWidget {
   final TtsService tts;
   final BeepEngine beep;
@@ -51,15 +46,11 @@ class CustomModeScreen extends StatefulWidget {
 }
 
 class _CustomModeScreenState extends State<CustomModeScreen> {
-  /// Secondes restantes minimum pour qu'un « Termine-moi » ait un sens (la
-  /// mini-session de finition a besoin de place pour son apothéose).
   static const int _finishNowMinRemainingSeconds = 75;
 
   final CustomConfigService _service = CustomConfigService();
   late Future<_ListBundle> _listFuture;
 
-  /// Bundle de jeu (PhraseBank globale, punitions, commentaires) — chargé
-  /// paresseusement au premier lancement de session.
   Future<_RunBundle>? _runBundleFuture;
 
   @override
@@ -76,10 +67,7 @@ class _CustomModeScreenState extends State<CustomModeScreen> {
 
   void _reloadList() {
     if (!mounted) return;
-    // NB: callback `setState` synchrone explicite — un `() => x = future()`
-    // évalue l'assignation comme expression, sa valeur est le Future à
-    // droite, et `setState` jette « setState() callback argument returned a
-    // Future. » (cf. issue #63). Le bloc `{}` garantit un retour void.
+    // Bloc {} : en flèche, l'assignation renverrait le Future et setState() lève.
     setState(() {
       _listFuture = _loadList();
     });
@@ -97,8 +85,6 @@ class _CustomModeScreenState extends State<CustomModeScreen> {
       comments: results[2] as RandomCommentsBundle,
     );
   }
-
-  // ─── Résolution coach / bank ───────────────────────────────────────────
 
   Coach? _resolveCoach(String? coachId) {
     if (coachId == null) return null;
@@ -135,13 +121,10 @@ class _CustomModeScreenState extends State<CustomModeScreen> {
     );
   }
 
-  /// Sous `takeVoiceLead`, comme en carrière : le sélecteur de coach du
-  /// mode Custom porte lui aussi le réglage de voix, et son écriture peut
-  /// être encore en vol quand la séance démarre.
+  /// takeVoiceLead : l'écriture du réglage de voix par le sélecteur de coach peut être encore en vol.
   Future<void> _applyCoachVoicePreset(Coach? coach) {
     final preset = coach?.voicePreset;
-    // `coach == null` est déjà impliqué par `preset == null` ; explicite ici
-    // pour que Dart promeuve `coach` en non-nullable jusqu'à son `id`.
+    // Redondant avec preset == null, mais nécessaire à la promotion de coach en non-nullable.
     if (coach == null || preset == null || preset.isEmpty) {
       return widget.tts.takeVoiceLead(widget.tts.restoreDefaultVoicePreset);
     }
@@ -157,12 +140,7 @@ class _CustomModeScreenState extends State<CustomModeScreen> {
     );
   }
 
-  /// Restaure la voix/résolveur par défaut — mais SEULEMENT si on est de
-  /// retour sur cet écran (chaîne terminée). Si un cycle suivant est déjà
-  /// actif au-dessus (cas non-stop : la cleanup de la séance précédente
-  /// s'exécute après le `pushReplacement` du cycle suivant), on ne touche
-  /// à rien pour ne pas écraser le preset du coach que le cycle suivant
-  /// vient de poser.
+  /// La cleanup d'une séance passe après le pushReplacement du cycle suivant : ne rien restaurer sous lui.
   Future<void> _restoreTtsIfBackHere() async {
     if (!mounted) return;
     final isCurrent = ModalRoute.of(context)?.isCurrent ?? false;
@@ -170,8 +148,6 @@ class _CustomModeScreenState extends State<CustomModeScreen> {
     widget.tts.setNameResolver(null);
     await widget.tts.takeVoiceLead(widget.tts.restoreDefaultVoicePreset);
   }
-
-  // ─── Génération ────────────────────────────────────────────────────────
 
   String _sessionName(CustomSessionConfig cfg) {
     final t = AppLocalizations.of(context);
@@ -193,8 +169,6 @@ class _CustomModeScreenState extends State<CustomModeScreen> {
       encoreChainIndex: cfg.resolveEncoreChainIndex(cycleIndex: cycleIndex),
       openingPhrase: openingPhrase,
       specialization: cfg.resolveSpecialization(),
-      // Custom = bac à sable : valeurs neutres/élevées pour ne pas être
-      // bridé par les thermomètres de carrière.
       obedience: 100.0,
       humiliationCareer: 400.0,
       humiliationSession: 0.0,
@@ -204,9 +178,6 @@ class _CustomModeScreenState extends State<CustomModeScreen> {
       anatomy: widget.userProfile.anatomy,
       custom: CustomOverrides(
         intensityFloor: cfg.resolveIntensityFloor(),
-        // On passe l'override dès que la profondeur n'est pas full, et
-        // toujours quand c'est balls : le défaut du niveau virtuel ne va
-        // pas au-delà de full, il faut donc l'expliciter pour balls (5).
         maxDepthIndex:
             cfg.maxDepthIndex == Position.full.index ? null : cfg.maxDepthIndex,
         bpmRange: (cfg.bpmMin, cfg.bpmMax),
@@ -216,8 +187,6 @@ class _CustomModeScreenState extends State<CustomModeScreen> {
       ),
     );
   }
-
-  // ─── Lancement / cycles / Termine-moi ──────────────────────────────────
 
   Future<void> _launchConfig(CustomSessionConfig cfg) async {
     HoldVerifier? verifier;
@@ -263,9 +232,7 @@ class _CustomModeScreenState extends State<CustomModeScreen> {
             isCareer: false,
             staminaProfile: result.staminaProfile,
             introText: introText,
-            // Pas d'intro disponible (ex. voix par défaut, coach sans intro)
-            // → on démarre direct, sinon l'écran reste bloqué en idle sans
-            // bouton play en mode prod.
+            traceOrigin: const SessionTraceOrigin(SessionTraceKind.custom),
             autoStart: introText == null,
             phraseBank: bank,
             holdVerifier: verifier,
@@ -287,11 +254,6 @@ class _CustomModeScreenState extends State<CustomModeScreen> {
       await _restoreTtsIfBackHere();
       _reloadList();
     } catch (e, stack) {
-      // Toute exception inattendue dans le flow de lancement (génération,
-      // TTS preset, push de la route, init du SessionScreen) — sans ce
-      // garde-fou, l'erreur remontait au Future de `_openEditor` et l'écran
-      // restait silencieusement sur CustomModeScreen sans feedback (cf.
-      // issue #63).
       debugPrint('[custom] _launchConfig failed: $e\n$stack');
       if (verifier != null) CameraMotionService().stopSessionDetection();
       if (!mounted) return;
@@ -335,9 +297,9 @@ class _CustomModeScreenState extends State<CustomModeScreen> {
           randomComments: _resolveComments(b, coach),
           isCareer: false,
           staminaProfile: result.staminaProfile,
-          // Pas d'introText : on enchaîne directement (l'opening est dans
-          // le step #0).
           phraseBank: bank,
+          traceOrigin:
+              const SessionTraceOrigin(SessionTraceKind.custom, encore: true),
           autoStart: true,
           holdVerifier: verifier,
           canSave: true,
@@ -367,10 +329,7 @@ class _CustomModeScreenState extends State<CustomModeScreen> {
     final remaining = ctrl.session.durationSeconds - ctrl.elapsedSeconds;
     if (remaining < _finishNowMinRemainingSeconds) return;
     const begDuration = 5;
-    // ~60 s : avec `intense` (pas de soft-intro) + `custom.intensityFloor`
-    // élevé, ça donne une amorce courte, un sprint dur, puis la phase finish
-    // (boosts + final + chime). Volontairement plus court que le gate de 75 s
-    // pour que « Termine-moi » raccourcisse toujours la séance restante.
+    // Délibérément sous _finishNowMinRemainingSeconds, sinon Termine-moi rallongerait la séance.
     final mini = CareerSessionGenerator()
         .generate(
           durationSeconds: 60,
@@ -383,6 +342,7 @@ class _CustomModeScreenState extends State<CustomModeScreen> {
           humiliationCareer: 400.0,
           humiliationSession: 0.0,
           unlockedKeys: const {},
+          anatomy: widget.userProfile.anatomy,
           coachModeWeights: cfg.resolveCoachModeWeights(),
           sessionName: ctrl.session.name,
           custom: CustomOverrides(
@@ -403,8 +363,6 @@ class _CustomModeScreenState extends State<CustomModeScreen> {
     );
     await ctrl.requestUpgrade(insistentBeg: beg, upcomingSession: mini);
   }
-
-  // ─── Édition de configs ────────────────────────────────────────────────
 
   Future<void> _openEditor({CustomSessionConfig? config}) async {
     final isNew = config == null;
@@ -483,8 +441,6 @@ class _CustomModeScreenState extends State<CustomModeScreen> {
     await _service.delete(config.id);
     _reloadList();
   }
-
-  // ─── UI ────────────────────────────────────────────────────────────────
 
   @override
   Widget build(BuildContext context) {

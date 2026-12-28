@@ -202,6 +202,8 @@
   "profileDiagnosticItemBadges": "Badges : les paliers que tu as débloqués.",
   "profileDiagnosticIncludeNicknames": "Inclure mes surnoms personnalisés",
   "profileDiagnosticIncludeNicknamesSubtitle": "Désactivé par défaut — ils peuvent contenir un prénom réel.",
+  "profileDiagnosticIncludeSessionTraces": "Joindre le détail des séances",
+  "profileDiagnosticIncludeSessionTracesSubtitle": "Désactivé par défaut — le déroulé de tes 100 dernières séances : consignes, pauses, « JE PEUX PAS », sorties.",
   "profileDiagnosticShareButton": "Partager",
   "profileDiagnosticSaveButton": "Enregistrer",
   "profileDiagnosticDownloadButton": "Télécharger",

@@ -4,6 +4,26 @@
 
 ## [Non publié]
 
+## [0.7.1] — 2026-12-28
+
+Version de correction : la profondeur ne redescend plus sur un « JE PEUX PAS », les punitions surprises arrivent enfin, et la voix de la coach a de quoi revenir sur les téléphones où elle manquait.
+
+### Ajouté
+- **Lécher les boules, un geste à part entière** — une fois débloqué, il revient aussi de temps en temps dans le corps de la séance, et plus seulement pendant une tenue au fond.
+- **Le détail des séances dans l'export du profil** — l'app garde sur ton appareil le déroulé de tes 100 dernières séances : consignes, pauses, « JE PEUX PAS », sorties. Rien ne part tout seul : une case à cocher, désactivée par défaut, le joint à l'export de tes données, pour aider à comprendre une séance qui s'est mal passée. Pas disponible sur la version web.
+
+### Modifié
+- **Un « JE PEUX PAS » ne fait plus redescendre ta profondeur** — il l'empêche de monter pendant la séance, sans te retirer un cran déjà acquis. Et craquer sur la vitesse ne met plus en cause une profondeur que tu tenais bien.
+
+### Corrigé
+- **Les punitions surprises n'arrivaient jamais** — en carrière, chaque coach est censé en glisser en pleine séance, les plus durs bien plus que les autres, mais aucune punition n'était assez courte pour être tirée. Six punitions de 8 à 16 secondes sont là pour ça, et seules sortent celles qui correspondent à tes déblocages et à ce que tu sais tenir.
+- **Une profondeur restée bloquée** — des joueuses habituées au fond étaient retenues à la gorge par d'anciens échecs. Leur profil est réparé une fois, au premier démarrage, sans rien perdre de leur progression.
+- **La tenue au fond progresse de nouveau** — elle passait toujours après les autres et n'avait presque jamais son tour.
+- **Les défis de profondeur** — ils font jouer exactement la profondeur qu'ils valident, et n'en proposent plus une que tu n'as pas débloquée.
+- **Mains désactivées** — ni la séance ni les défis ne cherchent plus à faire progresser la main ou la biffle quand tu les as coupées.
+- **Profil sans boules** — les nouvelles séances respectent le réglage, y compris en mode Surprise. À l'inverse, gober les boules, une fois débloqué, sort enfin en carrière.
+- **Voix introuvable sur certains téléphones Android** — à partir d'Android 11, le système pouvait cacher à l'app le moteur vocal du téléphone : aucune voix proposée, et une coach qui pouvait rester muette. L'app demande maintenant explicitement à y accéder, sans autorisation supplémentaire.
+
 ## [0.7.0] — 2026-10-30
 
 La séance prend vie : des fonds animés qui suivent ce que tu fais, une musique de fin propre à chaque coach, des tenues qui bougent, de nouveaux sons, un écran de séance redessiné et des pauses vraiment mises en scène. Et pour Halloween, une coach de passage : Lilith.
@@ -288,7 +308,8 @@ Grosse mise à jour du mode carrière : nouvelle enveloppe de difficulté, nouve
 ## [0.1.0] — 2026-05-08
 - Premier release public : coach vocal rythmique hors-ligne pour Android, adult gate 18+, onboarding, mode carrière + scénarios, badges, profil/réputation.
 
-[Non publié]: https://github.com/bbstudioapp/beatbitch/compare/v0.7.0...develop
+[Non publié]: https://github.com/bbstudioapp/beatbitch/compare/v0.7.1...develop
+[0.7.1]: https://github.com/bbstudioapp/beatbitch/releases/tag/v0.7.1
 [0.7.0]: https://github.com/bbstudioapp/beatbitch/releases/tag/v0.7.0
 [0.6.2]: https://github.com/bbstudioapp/beatbitch/releases/tag/v0.6.2
 [0.6.1]: https://github.com/bbstudioapp/beatbitch/releases/tag/v0.6.1

@@ -18,9 +18,11 @@ import '../services/beep_engine.dart';
 import '../services/camera_motion_service.dart';
 import '../services/punishment_loader.dart';
 import '../services/random_comments_loader.dart';
+import '../services/session_trace.dart';
 import '../services/stats_service.dart';
 import '../services/surprise_alert_service.dart';
 import '../services/tts_service.dart';
+import '../services/user_profile_service.dart';
 
 class _SurpriseBundle {
   final Coach coach;
@@ -30,6 +32,7 @@ class _SurpriseBundle {
   final SpecializationAllocation specialization;
   final int synthLevel;
   final bool includeHand;
+  final AnatomyProfile anatomy;
 
   _SurpriseBundle({
     required this.coach,
@@ -39,6 +42,7 @@ class _SurpriseBundle {
     required this.specialization,
     required this.synthLevel,
     required this.includeHand,
+    required this.anatomy,
   });
 }
 
@@ -71,6 +75,7 @@ class SurpriseRouter {
       stats.getObedienceLevel(),
       stats.getTotalSeconds(),
       SurpriseAlertService.instance.pickRandomDurationSeconds(),
+      UserProfileService.loadPersistedAnatomy(),
     ]);
     final bank = results[0] as PhraseBank;
     final punishments = results[1] as PunishmentBundle;
@@ -82,6 +87,7 @@ class SurpriseRouter {
     final obedienceScore = results[7] as double;
     final totalSeconds = results[8] as int;
     final durationSeconds = results[9] as int;
+    final anatomy = results[10] as AnatomyProfile;
 
     if (!context.mounted) return;
 
@@ -98,6 +104,7 @@ class SurpriseRouter {
       specialization: specialization,
       synthLevel: synthLevel,
       includeHand: includeHand,
+      anatomy: anatomy,
     );
 
     if (!context.mounted) return;
@@ -147,6 +154,7 @@ class SurpriseRouter {
       unlockedKeys: milestoneService.acquiredUnlockKeys(),
       coachModeWeights: activeCoach.modeWeights,
       encoreChainIndex: humiliationSession > 0 ? 1 : 0,
+      anatomy: bundle.anatomy,
     );
 
     final canEncore = CareerEncoreGate.canEncore(
@@ -172,6 +180,8 @@ class SurpriseRouter {
         coachTag: activeCoach.slug,
         isCareer: true,
         isQuickie: true,
+        traceOrigin:
+            SessionTraceOrigin(SessionTraceKind.surprise, encore: replace),
         careerLevel: bundle.synthLevel,
         staminaProfile: result.staminaProfile,
         phraseBank: coachBank,
@@ -180,6 +190,7 @@ class SurpriseRouter {
         canSave: false,
         coachAdvancesTier: false,
         specialization: bundle.specialization,
+        anatomy: bundle.anatomy,
         seedHumiliationSession: humiliationSession,
         keepsBackgroundTier: replace,
         closeAppOnEnd: true,

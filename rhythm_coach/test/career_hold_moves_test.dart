@@ -137,7 +137,7 @@ void main() {
 
   test('lick balls : tenues full seulement, seul mouvement, annoncé', () {
     var licks = 0;
-    for (var seed = 1; seed <= 20; seed++) {
+    for (var seed = 1; seed <= 60; seed++) {
       final steps = _steps(seed, 14);
       for (final h in steps) {
         final lick = h.moves.where((m) => m.kind == HoldMoveKind.lickBalls);

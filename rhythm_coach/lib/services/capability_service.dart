@@ -37,12 +37,6 @@ class CapabilityProfile {
       CapabilityAxis.displayOrder.where((a) => stateOf(a).hasData);
 }
 
-/// [useMeReached] : ce qu'ont atteint les steps « Utilise-moi » (hors enveloppe
-/// de la joueuse) — tampon séparé, jamais écrit dans `best` ; ne sert qu'au
-/// cran de `comfort` de `CapabilityRegulator.useMeComfortNudge`.
-///
-/// [useMeSeconds] : secondes jouées en « Utilise-moi » avant le FAIL qui le
-/// termine, tous épisodes de la séance cumulés (mesure du cran).
 class SessionCapabilityReport {
   final Map<CapabilityAxis, double> reached;
   final Map<CapabilityAxis, double> sessionCeilings;
@@ -73,12 +67,9 @@ class CapabilityRegulator {
 
   static const double kRatchetAnchorHeadroom = 1.15;
 
-  /// Plafond par séance du cran de `comfort` « Utilise-moi » (fraction de
-  /// `comfort`), atteint après [kUseMeFullGainSeconds] de tenue cumulée.
   static const double kUseMeComfortGainMax = 0.05;
   static const int kUseMeFullGainSeconds = 300;
 
-  /// Axes sur lesquels « Utilise-moi » peut donner ce cran : les BPM pilotants.
   static const Set<CapabilityAxis> useMeNudgeAxes = {
     CapabilityAxis.rhythmBpmCeilThroat,
     CapabilityAxis.rhythmBpmCeilFull,
@@ -86,10 +77,6 @@ class CapabilityRegulator {
     CapabilityAxis.gorgeCrossingsBpmFull,
   };
 
-  /// Nouveau `comfort` après le cran « Utilise-moi », ou `null` s'il n'y en a
-  /// pas : axe hors [useMeNudgeAxes], tenue sous le `comfort`, durée nulle, ou
-  /// `comfort` déjà au plafond `bestNormal × kSurchargeMax`. Le gain croît
-  /// linéairement avec [useMeSeconds] jusqu'à [kUseMeComfortGainMax].
   static double? useMeComfortNudge({
     required CapabilityAxis axis,
     required double comfort,
@@ -164,18 +151,26 @@ class CapabilityRegulator {
     if (frozen.containsKey(CapabilityAxis.noswallowStreak)) {
       return const {CapabilityAxis.noswallowStreak};
     }
-    return accusedAxes(attributeTapOut(frozen, profile), frozen);
+    return accusedAxes(attributeTapOut(frozen, profile), frozen, profile);
   }
 
   static Set<CapabilityAxis> accusedAxes(
     CapabilityAxis? attributed,
     Map<CapabilityAxis, double> ceilings,
+    CapabilityProfile profile,
   ) {
     if (attributed == null) return const {};
     final depth = ceilings[CapabilityAxis.rhythmDepthMax];
     final group = depth == null ? const <CapabilityAxis>{} : _deepRhythm(depth);
     if (!group.contains(attributed)) return {attributed};
-    return group.where(ceilings.containsKey).toSet();
+    final depthComfort = profile.comfortOf(CapabilityAxis.rhythmDepthMax);
+    final depthHeld = depthComfort != null && depth! <= depthComfort;
+    return {
+      for (final a in group)
+        if (ceilings.containsKey(a) &&
+            !(depthHeld && a == CapabilityAxis.rhythmDepthMax))
+          a,
+    };
   }
 
   static Set<CapabilityAxis> _deepRhythm(double depth) {
@@ -260,11 +255,9 @@ class CapabilityRegulator {
     }
 
     if (sessionCeiling != null && hardNegative) {
-      if (isDepthCran) {
-        comfort = (comfort - 1).clamp(0.0, prev.comfort!);
-      } else if (isMinimize) {
+      if (isMinimize) {
         comfort = comfort / kRatchetDownFactor;
-      } else {
+      } else if (!isDepthCran) {
         comfort = comfort * kRatchetDownFactor;
       }
       sr = _ema(sr, 0.0);
@@ -359,8 +352,6 @@ class CapabilityService {
   /// Évite de re-seeder un record volontairement effacé.
   static const String _kLegacyMigrated = 'cap.legacy_migrated';
 
-  /// Source de l'amorçage de [CapabilityAxis.useMeHeldStreak] : même grandeur
-  /// que `StatsService` y écrit déjà (clé lue directement, comme ci-dessus).
   static const String _kStatsMaxUseMeSec = 'stats.max_use_me_sec';
   static const String _kUseMeHeldMigrated = 'cap.use_me_held_migrated';
 
@@ -439,9 +430,7 @@ class CapabilityService {
     return attributed;
   }
 
-  /// Une entrée d'historique par `commit` : l'état de chaque axe porteur de
-  /// données une fois le profil mis à jour. Sans axe, rien à noter. Un échec
-  /// d'écriture ne doit jamais faire échouer la clôture de séance.
+  /// Un échec d'écriture ne doit jamais faire échouer la clôture de séance.
   Future<void> _appendHistory(SharedPreferences prefs, int sessionIndex) async {
     final axes = <String, CapabilityHistoryAxis>{};
     for (final axis in CapabilityAxis.values) {
@@ -466,7 +455,6 @@ class CapabilityService {
     } catch (_) {}
   }
 
-  /// Remet le drapeau de migration : un reset re-seede depuis la clé legacy.
   Future<void> resetAll() async {
     final prefs = await SharedPreferences.getInstance();
     for (final axis in CapabilityAxis.values) {
@@ -520,8 +508,6 @@ class CapabilityService {
     prefs.setInt('$base$_suffixLastSeen', -1);
   }
 
-  /// Amorce [CapabilityAxis.useMeHeldStreak] depuis la plus longue tenue déjà
-  /// enregistrée dans les stats — une seule fois, si l'axe est vide.
   Future<void> _migrateUseMeHeld(SharedPreferences prefs) async {
     if (prefs.getBool(_kUseMeHeldMigrated) ?? false) return;
     await prefs.setBool(_kUseMeHeldMigrated, true);
