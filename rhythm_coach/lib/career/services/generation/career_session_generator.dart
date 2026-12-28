@@ -1229,6 +1229,81 @@ class CareerSessionGenerator {
     Map<SessionMode, double> coachModeWeights = const {},
     AnatomyProfile anatomy = AnatomyProfile.defaults,
   }) {
+    _preparePunishmentScratchpad(
+      level: level,
+      unlockedKeys: unlockedKeys,
+      capability: capability,
+      specialization: specialization,
+      humiliationCareer: humiliationCareer,
+      humiliationSession: humiliationSession,
+      obedience: obedience,
+      includeHand: includeHand,
+      coachModeWeights: coachModeWeights,
+      anatomy: anatomy,
+    );
+
+    return PunishmentBuilder(
+      humilCap: _config.humiliationCareer + _config.humiliationSession,
+      includeHand: includeHand,
+      bank: bank,
+      isUnlocked: _isUnlocked,
+      clampToCapability: _clampToCapability,
+      pickPhraseForDraft: _pickPhraseForDraft,
+    ).build();
+  }
+
+  /// Garde les punitions de [pool] dont chaque step franchit, sans être
+  /// modifié, les portes de [generatePunishment] : mode permis, unlock,
+  /// enveloppe de capacité.
+  List<Punishment> playablePunishments(
+    List<Punishment> pool, {
+    required int level,
+    required Set<UnlockKey> unlockedKeys,
+    required CapabilityInputs capability,
+    bool includeHand = true,
+  }) {
+    _preparePunishmentScratchpad(
+      level: level,
+      unlockedKeys: unlockedKeys,
+      capability: capability,
+      includeHand: includeHand,
+    );
+    return pool.where((p) => p.steps.every(_isStepPlayable)).toList();
+  }
+
+  bool _isStepPlayable(SessionStep step) {
+    if (step.isTextOnly) return true;
+    final mode = step.mode;
+    if (mode == null) return false;
+    final draft = StepDraft(
+      mode: mode,
+      bpm: step.bpm,
+      bpmEnd: step.bpmEnd,
+      from: step.from,
+      to: step.to,
+      duration: step.duration,
+    );
+    if (_config.isModeForbidden(mode) || !_isUnlocked(draft)) return false;
+    final clamped = _clampToCapability(draft);
+    return clamped.bpm == draft.bpm &&
+        clamped.bpmEnd == draft.bpmEnd &&
+        clamped.from == draft.from &&
+        clamped.to == draft.to &&
+        clamped.duration == draft.duration;
+  }
+
+  void _preparePunishmentScratchpad({
+    required int level,
+    required Set<UnlockKey> unlockedKeys,
+    required CapabilityInputs capability,
+    SpecializationAllocation? specialization,
+    double humiliationCareer = 0.0,
+    double humiliationSession = 0.0,
+    double obedience = 100.0,
+    bool includeHand = true,
+    Map<SessionMode, double> coachModeWeights = const {},
+    AnatomyProfile anatomy = AnatomyProfile.defaults,
+  }) {
     _config = SessionConfig(
       level: level,
       includeHand: includeHand,
@@ -1248,15 +1323,6 @@ class CareerSessionGenerator {
       overloadFactor: capability.overloadFactor,
     );
     _initScratchpad(unlockedKeys: unlockedKeys, clearPatternBuffer: false);
-
-    return PunishmentBuilder(
-      humilCap: _config.humiliationCareer + _config.humiliationSession,
-      includeHand: includeHand,
-      bank: bank,
-      isUnlocked: _isUnlocked,
-      clampToCapability: _clampToCapability,
-      pickPhraseForDraft: _pickPhraseForDraft,
-    ).build();
   }
 
   StepDraft _applyBpmDiversity(StepDraft d) {
