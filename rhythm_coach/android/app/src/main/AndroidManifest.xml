@@ -6,29 +6,21 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <uses-permission android:name="android.permission.VIBRATE"/>
 
-    <!-- Permissions injectées par la fusion des manifests de plugins, qu'aucun
-         code de l'app n'utilise. On les retire explicitement : l'écran À propos
-         promet « 100 % hors ligne, aucune télémétrie », et l'APK doit le tenir.
-         - INTERNET : déclarée en dur par file_saver, qui n'est appelé que
-           derrière kIsWeb ; aussi tirée par le datatransport de ML Kit.
+    <!-- Injectées par la fusion des manifests de plugins, retirées pour tenir
+         le « 100 % hors ligne » :
+         - INTERNET : file_saver (appelé seulement derrière kIsWeb) et le
+           datatransport de ML Kit ;
          - ACCESS_NETWORK_STATE : androidx.media3, tiré par
-           androidx.camera:camera-video (donc par camera_android_camerax).
-         - RECORD_AUDIO : camera_android_camerax, qui sait filmer avec le son.
-           CameraMotionDetector passe enableAudio: false, et le plugin ne
-           demande la permission que si enableAudio est vrai. -->
+           androidx.camera:camera-video ;
+         - RECORD_AUDIO : camera_android_camerax, qui ne la demande que si
+           enableAudio est vrai. -->
     <uses-permission android:name="android.permission.INTERNET" tools:node="remove"/>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove"/>
     <uses-permission android:name="android.permission.RECORD_AUDIO" tools:node="remove"/>
 
     <!-- Stockage externe : déclaré par camera_android_camerax et file_saver,
-         inutile ici. L'export diagnostic passe par share_plus, qui écrit dans
-         File(context.cacheDir, "share_plus") et publie via un FileProvider —
-         rien ne sort du sandbox de l'app, à aucun niveau d'API. file_saver
-         n'est appelé que derrière kIsWeb, file_selector que sur desktop.
-         READ_EXTERNAL_STORAGE n'est déclarée par aucun plugin : le merger la
-         déduit de WRITE_EXTERNAL_STORAGE, et cette déduction est calculée
-         avant l'application des tools:node="remove" — il faut donc la retirer
-         explicitement elle aussi, sinon elle survit au retrait de WRITE. -->
+         inutile ici. Le merger déduit READ de WRITE avant d'appliquer les
+         tools:node="remove" : il faut retirer les deux. -->
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" tools:node="remove"/>
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" tools:node="remove"/>
 
@@ -50,10 +42,6 @@
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
             android:hardwareAccelerated="true"
             android:windowSoftInputMode="adjustResize">
-            <!-- Specifies an Android theme to apply to this Activity as soon as
-                 the Android process has started. This theme is visible to the user
-                 while the Flutter UI initializes. After that, this theme continues
-                 to determine the Window background behind the Flutter UI. -->
             <meta-data
               android:name="io.flutter.embedding.android.NormalTheme"
               android:resource="@style/NormalTheme"
@@ -63,14 +51,11 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
-        <!-- Don't delete the meta-data below.
-             This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
+        <!-- Lu par l'outil Flutter pour générer GeneratedPluginRegistrant. -->
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
 
-        <!-- flutter_local_notifications : re-schedule des alarms après reboot
-             et dispatch d'actions depuis une notification. -->
         <receiver
             android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver"
             android:exported="false"/>
@@ -88,11 +73,7 @@
             android:name="com.dexterous.flutterlocalnotifications.ActionBroadcastReceiver"
             android:exported="false"/>
     </application>
-    <!-- Required to query activities that can process text, see:
-         https://developer.android.com/training/package-visibility and
-         https://developer.android.com/reference/android/content/Intent#ACTION_PROCESS_TEXT.
-
-         In particular, this is used by the Flutter engine in io.flutter.plugin.text.ProcessTextPlugin. -->
+    <!-- PROCESS_TEXT : requis par io.flutter.plugin.text.ProcessTextPlugin. -->
     <queries>
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT"/>
