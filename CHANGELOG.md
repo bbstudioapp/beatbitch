@@ -4,6 +4,8 @@
 
 ## [Non publié]
 
+## [0.7.1] — 2026-12-28
+
 Version de correction : la profondeur ne redescend plus sur un « JE PEUX PAS », les punitions surprises arrivent enfin, et la voix de la coach a de quoi revenir sur les téléphones où elle manquait.
 
 ### Ajouté
@@ -306,7 +308,8 @@ Grosse mise à jour du mode carrière : nouvelle enveloppe de difficulté, nouve
 ## [0.1.0] — 2026-05-08
 - Premier release public : coach vocal rythmique hors-ligne pour Android, adult gate 18+, onboarding, mode carrière + scénarios, badges, profil/réputation.
 
-[Non publié]: https://github.com/bbstudioapp/beatbitch/compare/v0.7.0...develop
+[Non publié]: https://github.com/bbstudioapp/beatbitch/compare/v0.7.1...develop
+[0.7.1]: https://github.com/bbstudioapp/beatbitch/releases/tag/v0.7.1
 [0.7.0]: https://github.com/bbstudioapp/beatbitch/releases/tag/v0.7.0
 [0.6.2]: https://github.com/bbstudioapp/beatbitch/releases/tag/v0.6.2
 [0.6.1]: https://github.com/bbstudioapp/beatbitch/releases/tag/v0.6.1
