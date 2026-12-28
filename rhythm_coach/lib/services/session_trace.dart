@@ -27,7 +27,7 @@ enum SessionTraceSource {
 
 /// Déroulé d'une séance tel qu'il a été vécu : les consignes passées au
 /// moteur de bips et les moments-clés, datés en millisecondes d'horloge
-/// murale depuis le lancement (`at`) et en secondes de timeline (`t`).
+/// murale depuis [startedAt] (`at`) et en secondes de timeline (`t`).
 class SessionTraceRecorder {
   static const int formatVersion = 1;
 
@@ -141,7 +141,7 @@ class SessionTraceRecorder {
     });
   }
 
-  /// Le premier `close` gagne : une sortie après la fin ne la réécrit pas.
+  /// Le premier `close` gagne : quitter l'écran après la fin n'ajoute rien.
   void close(String name, {required int t, Map<String, dynamic>? data}) {
     moment(name, t: t, data: data);
     _closed = true;
