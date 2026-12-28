@@ -1284,6 +1284,26 @@ void main() {
       ctrl.dispose();
     }, timeout: const Timeout(Duration(seconds: 30)));
 
+    test('le retour est écrit aussitôt, sans attendre un autre moment',
+        () async {
+      final store = storeIn(tmp);
+      final ctrl = build(_shortSession, store: store);
+      await ctrl.start();
+      await waitUntil(() => ctrl.isFinished);
+      leaveApp(ctrl);
+      ctrl.onAppBackgrounded();
+      ctrl.onAppBackgrounded();
+      // La file encode la trace quand elle tourne : sans la vider ici,
+      // l'écriture demandée avant le retour l'embarquerait.
+      await store.flush();
+      expect(namesOf(await onlyTrace(store)), ['finish', 'background']);
+      ctrl.onAppForegrounded();
+      await store.flush();
+      expect(namesOf(await onlyTrace(store)),
+          ['finish', 'background', 'foreground']);
+      ctrl.dispose();
+    }, timeout: const Timeout(Duration(seconds: 20)));
+
     test('après la fin, écran encore ouvert : notées après « finish »',
         () async {
       final store = storeIn(tmp);
