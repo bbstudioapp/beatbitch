@@ -157,11 +157,12 @@ void main() {
           reached: 4, sessionIndex: 5);
       expect(low.comfort, 3.0);
       expect(low.successRate, greaterThan(0.5));
-      final down = _reg(CapabilityAxis.rhythmDepthMax,
+      final accused = _reg(CapabilityAxis.rhythmDepthMax,
           _st(best: 4, comfort: 4, sr: 0.7, seen: 4),
           sessionCeiling: 4, hardNegative: true, sessionIndex: 5);
-      expect(down.comfort, 3.0);
-      expect(down.best, 4.0);
+      expect(accused.comfort, 4.0);
+      expect(accused.successRate, lessThan(0.7));
+      expect(accused.best, 4.0);
     });
 
     test('best `maximize` ne baisse jamais, même après une série de fails', () {

@@ -39,6 +39,8 @@ import '../services/platform_capabilities.dart';
 import '../services/punishment_loader.dart';
 import '../services/random_comments_loader.dart';
 import '../services/saved_sessions_repository.dart';
+import '../services/session_trace.dart';
+import '../services/session_trace_store.dart';
 import '../services/stats_service.dart';
 import '../services/tts_service.dart';
 import 'camera_test_screen.dart';
@@ -80,8 +82,6 @@ class SessionScreen extends StatefulWidget {
 
   final Future<void> Function(SessionController controller)? onRequestEncore;
 
-  /// Doit rendre `true` quand le retry est géré : le flow fail standard est
-  /// alors sauté.
   final Future<bool> Function(SessionController controller)? onMilestoneRetry;
   final Future<Session?> Function(SessionController controller)? onUseMeEnded;
 
@@ -113,7 +113,6 @@ class SessionScreen extends StatefulWidget {
 
   final SpecializationService? specializationService;
 
-  /// Probabilité par minute.
   final double miniPunishmentRate;
 
   final String? coachTag;
@@ -126,8 +125,9 @@ class SessionScreen extends StatefulWidget {
 
   final AnatomyProfile? anatomy;
 
-  /// Prime sur le réglage debug.
   final bool hideTimerOverride;
+
+  final SessionTraceOrigin traceOrigin;
 
   const SessionScreen({
     super.key,
@@ -169,6 +169,7 @@ class SessionScreen extends StatefulWidget {
     this.closeAppOnEnd = false,
     this.anatomy,
     this.hideTimerOverride = false,
+    this.traceOrigin = SessionTraceOrigin.library,
   });
 
   @override
@@ -180,8 +181,6 @@ class _SessionScreenState extends State<SessionScreen>
   late final SessionController _controller;
   bool _careerRecorded = false;
 
-  /// Figé au démarrage : un déblocage acquis en cours de séance vaut pour la
-  /// suivante.
   late final int _positionRowCount;
 
   // Enchaînement : le `dispose` de l'ancien écran suit l'`initState` du nouveau.
@@ -190,6 +189,7 @@ class _SessionScreenState extends State<SessionScreen>
   @override
   void initState() {
     super.initState();
+    final anatomy = widget.anatomy ?? AnatomyProfile.defaults;
     _controller = SessionController(
       session: widget.session,
       tts: widget.tts,
@@ -212,14 +212,16 @@ class _SessionScreenState extends State<SessionScreen>
       capabilityProfile: widget.capabilityProfile,
       unlockedKeys: widget.unlockedKeys ?? const {},
       includeHand: widget.includeHand,
+      anatomy: anatomy,
       isQuickie: widget.isQuickie,
+      traceStore: SessionTraceStore.instance,
+      traceOrigin: widget.traceOrigin,
     );
     _controller.onMilestoneRetry = widget.onMilestoneRetry;
     _controller.onUseMeEnded = widget.onUseMeEnded;
     _controller.onPostChallengeRegen = widget.onPostChallengeRegen;
     _controller.onChallengeOutcome = widget.onChallengeOutcome;
     _controller.onChallengeHaptic = _handleChallengeHaptic;
-    final anatomy = widget.anatomy ?? AnatomyProfile.defaults;
     final ballsRevealed = anatomy.hasBalls &&
         (!widget.isCareer ||
             milestoneService
@@ -233,8 +235,6 @@ class _SessionScreenState extends State<SessionScreen>
     _immersiveOwner = this;
     _enterImmersive();
     _relayLifecycle(WidgetsBinding.instance.lifecycleState);
-    // `buildVerifierIfEnabled` rend null en silence (permission refusée,
-    // calibration absente).
     if (widget.holdVerifier == null) {
       _maybeShowCameraInactiveSnackbar();
     }
@@ -273,8 +273,7 @@ class _SessionScreenState extends State<SessionScreen>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    // Pas en initState : `Localizations` n'y est pas encore lisible. Rejoué à
-    // chaque changement de locale.
+    // Pas en initState : `Localizations` n'y est pas encore lisible.
     _controller.setAppLocalizations(AppLocalizations.of(context));
   }
 
@@ -312,7 +311,6 @@ class _SessionScreenState extends State<SessionScreen>
       _relayLifecycle(state);
 
   void _relayLifecycle(AppLifecycleState? state) {
-    // Reprise manuelle : le son ne repart jamais seul au retour dans l'app.
     switch (state) {
       case AppLifecycleState.paused:
       case AppLifecycleState.inactive:
@@ -431,8 +429,7 @@ class _SessionScreenContentState extends State<_SessionScreenContent> {
 
   bool _introPending = false;
 
-  /// Résolu une seule fois : le resolver retire un surnom à chaque appel,
-  /// l'écrit et le TTS divergeraient.
+  /// Résolu une seule fois : le resolver retire un surnom à chaque appel.
   String? _resolvedIntroText;
 
   int? _prepCountdown;
@@ -571,13 +568,13 @@ class _SessionScreenContentState extends State<_SessionScreenContent> {
   }
 
   void _startPrepCountdown() {
-    // L'UI bascule avant `stop()` : sur Linux, arrêter le TTS prend plusieurs
-    // centaines de ms.
+    // L'UI bascule avant `stop()` : sur Linux, arrêter le TTS prend plusieurs centaines de ms.
     setState(() {
       _introPending = false;
       _prepCountdown = _prepDurationSeconds;
     });
     _playIntroBackground();
+    context.read<SessionController>().onPrepCountdownStarted();
     unawaited(widget.tts.stop());
     widget.tts.speak(
       CoachPhrasesService.instance.current.prepCountdown(_prepDurationSeconds),
@@ -602,8 +599,7 @@ class _SessionScreenContentState extends State<_SessionScreenContent> {
   Future<void> _startSessionAfterPrep() async {
     if (!mounted) return;
     setState(() => _prepCountdown = null);
-    // Pas de `tts.stop()` : sur Android, un stop juste avant le speak du step 0
-    // le fait perdre ; QUEUE_FLUSH suffit.
+    // Pas de `tts.stop()` : sur Android, un stop juste avant le speak du step 0 le fait perdre.
     await context.read<SessionController>().start();
   }
 
@@ -666,8 +662,7 @@ class _SessionScreenContentState extends State<_SessionScreenContent> {
     final t = AppLocalizations.of(context);
     final shouldLeave = await showDialog<bool>(
       context: context,
-      // Un clic sur la barrière rendrait null : la séance reprendrait sans
-      // arrêt.
+      // Un clic sur la barrière rendrait null : la séance reprendrait sans arrêt.
       barrierDismissible: false,
       builder: (dialogCtx) => AlertDialog(
         title: Text(t.sessionStopTitle),
@@ -778,8 +773,7 @@ class _SessionScreenContentState extends State<_SessionScreenContent> {
               Positioned.fill(
                 child: _PausedOverlay(onResume: ctrl.resume),
               ),
-            // Ses résidus blancs masqueraient le texte blanc de
-            // `_FinishedPanel`.
+            // Ses résidus blancs masqueraient le texte blanc de `_FinishedPanel`.
             if (!ctrl.isFinished || ctrl.hasPendingBadges)
               Positioned.fill(
                 key: const ValueKey('session-finale'),
@@ -798,8 +792,7 @@ class _SessionScreenContentState extends State<_SessionScreenContent> {
     final showBar = _showStaminaBar && widget.staminaProfile != null;
     // Sous la barre de stamina, on compresse : overflow sur petit écran.
     final animHeight = showBar ? 130.0 : 160.0;
-    // `IntrinsicHeight` garde les Spacer tout en permettant le scroll quand
-    // toutes les barres debug sont affichées.
+    // `IntrinsicHeight` garde les Spacer tout en permettant le scroll.
     return Stack(
       children: [
         LayoutBuilder(
@@ -884,9 +877,7 @@ class _SessionScreenContentState extends State<_SessionScreenContent> {
                             paused: ctrl.isPaused,
                             showTrajectoryDots: _showTrajectoryDots,
                             moves: ctrl.currentMoves,
-                            // Un défi ou un flow fail joue des segments absents de
-                            // `session.steps` sur une horloge de séance figée : rien
-                            // à annoncer tant qu'elle l'est.
+                            // Segments de défi ou de fail absents de `session.steps`, sur une horloge figée : rien à annoncer.
                             upcomingSteps:
                                 ctrl.isTimelineFrozen || ctrl.isFailFlowActive
                                     ? const []
@@ -902,8 +893,7 @@ class _SessionScreenContentState extends State<_SessionScreenContent> {
                         else
                           SizedBox(height: animHeight),
                         const Spacer(flex: 9),
-                        // Réserve fixe : la courbe ne bouge pas avec la hauteur
-                        // du texte de consigne.
+                        // Réserve fixe : la courbe ne bouge pas avec la hauteur du texte de consigne.
                         ConstrainedBox(
                           constraints: BoxConstraints(
                               minHeight: constraints.maxHeight * 0.30),
@@ -1466,7 +1456,6 @@ class _ChallengeButtons extends StatelessWidget {
         ],
       );
     }
-    // Ne pas taper = continuer : les extensions s'accumulent.
     if (phase == ChallengePhase.countdown) {
       return _tapButton(
         color: _passColor,

@@ -478,6 +478,13 @@ class AppLocalizationsEn extends AppLocalizations {
       'Off by default — they may contain a real first name.';
 
   @override
+  String get profileDiagnosticIncludeSessionTraces => 'Attach session details';
+
+  @override
+  String get profileDiagnosticIncludeSessionTracesSubtitle =>
+      'Off by default — how your last 100 sessions went: commands, pauses, “I CAN\'T”, exits.';
+
+  @override
   String get profileDiagnosticShareButton => 'Share';
 
   @override

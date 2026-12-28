@@ -1,7 +1,6 @@
 part of 'session_controller.dart';
 
-// Les champs d'état du flow restent sur `SessionController` : les extensions
-// Dart ne portent pas de champs d'instance.
+// Les extensions Dart ne portent pas de champs : l'état du flow reste sur SessionController.
 
 extension FailFlowOrchestrator on SessionController {
   bool _isFailFlowAlive(int gen) => _failActive && _failGen == gen;
@@ -15,9 +14,11 @@ extension FailFlowOrchestrator on SessionController {
     }
 
     if (isChallengeActive) {
+      _traceFail();
       return;
     }
 
+    _traceFail();
     _playedAtLastFail = playedElapsed;
     final endsUseMe = _useMeActive;
     if (endsUseMe) _useMeFailEndings++;
@@ -27,8 +28,7 @@ extension FailFlowOrchestrator on SessionController {
     _breakActive = false;
     _activeBreak = null;
 
-    // Les plafonds de session sont figés AVANT le callback : la régénération
-    // lit des `capabilitySessionCeilings` à jour (`onFail` est idempotent).
+    // Plafonds figés avant le callback : la régénération lit capabilitySessionCeilings (onFail est idempotent).
     if (_isInMilestoneWindow() && onMilestoneRetry != null) {
       _capabilityTracker?.onFail();
       final handled = await onMilestoneRetry!(this);
@@ -68,8 +68,6 @@ extension FailFlowOrchestrator on SessionController {
     _ticker?.cancel();
     _ticker = null;
     _stopRandomComments();
-    // Borné : ticker et chronomètre sont déjà arrêtés, un canal de synthèse muet
-    // figerait la séance en `running` sans recours.
     await _stopTtsBounded();
     _dropPendingSpeech();
     await _beep.pause();
@@ -78,9 +76,6 @@ extension FailFlowOrchestrator on SessionController {
 
     try {
       _failPhase = FailPhase.phrase;
-      // On résout immédiatement : le contenu stocké dans `_currentFailPhrase`
-      // est la version affichable (sans `{name}`). Le speak qui suit est
-      // alors un pass-through pour le placeholder déjà absent.
       final swallowPool = _punishmentBundle.failPhrasesSwallow;
       final usingSwallowPool =
           _swallowMode == SwallowMode.forbidden && swallowPool.isNotEmpty;
@@ -91,7 +86,6 @@ extension FailFlowOrchestrator on SessionController {
       _currentFailPhrase = raw == null ? null : _tts.resolveText(raw);
       _notify();
       if (_currentFailPhrase != null) {
-        // Borné : un moteur qui ne rappelle jamais figerait la séance en `failing`.
         _lastScriptedSpeakAt = DateTime.now();
         await _speakBounded(_currentFailPhrase!);
       }
@@ -104,14 +98,14 @@ extension FailFlowOrchestrator on SessionController {
           stamina > SessionController._breathSkipStaminaThreshold;
       final breathSeconds =
           isFresh ? (3 + _random.nextInt(3)) : (8 + _random.nextInt(8));
-      await _beep.applyStep(
-        SessionStep(
-          time: 0,
-          mode: SessionMode.breath,
-          duration: breathSeconds,
-        ),
-        session.defaultMode,
+      final breathStep = SessionStep(
+        time: 0,
+        mode: SessionMode.breath,
+        duration: breathSeconds,
       );
+      final breathing = _beep.applyStep(breathStep, session.defaultMode);
+      _traceStep(breathStep, SessionTraceSource.failBreath);
+      await breathing;
       await _syncAmbienceToCurrentMode();
       await _waitInterruptible(Duration(seconds: breathSeconds), gen: myGen);
       if (!_isFailFlowAlive(myGen)) return;
@@ -121,7 +115,10 @@ extension FailFlowOrchestrator on SessionController {
       _failPhase = FailPhase.punishment;
       _notify();
       if (_currentPunishment != null) {
+        _traceMoment('punishment', {'id': _currentPunishment!.id});
         await _runPunishment(_currentPunishment!);
+        _traceMoment(
+            'punishmentEnd', {if (_punishmentAbandoned) 'abandoned': true});
         if (_isFailFlowAlive(myGen) && !_punishmentAbandoned) {
           _humiliation.onPunishmentCompleted();
           _obedience.onPunishmentCompleted();
@@ -134,9 +131,7 @@ extension FailFlowOrchestrator on SessionController {
 
       await _leaveFailFlow(mayJump: !resumed, gen: myGen);
     } finally {
-      // Ne nettoie le state global que si on est toujours owner du flow —
-      // sinon on écraserait celui d'un nouveau triggerFail qui aurait pris
-      // la main pendant l'un de nos awaits.
+      // Seul le propriétaire nettoie : un triggerFail plus récent a pu prendre la main pendant nos awaits.
       if (_failGen == myGen) {
         _failPhase = null;
         _currentFailPhrase = null;
@@ -157,8 +152,6 @@ extension FailFlowOrchestrator on SessionController {
     await _completeFailExit(mayJump: mayJump, gen: gen);
   }
 
-  /// Rejoue la sortie retenue sous la garde d'un flow de fail : jusqu'à la fin
-  /// de la restauration, `pause()` et un nouveau fail sont refusés.
   Future<void> _replayDeferredFailExit(
       Future<void> Function(int gen) exit) async {
     _failActive = true;
@@ -191,14 +184,12 @@ extension FailFlowOrchestrator on SessionController {
     _startTicker();
     _startRandomComments();
     _state = SessionState.running;
-    // Coup de pouce immédiat : si on a sauté pile sur le `time` du
-    // prochain step, on le déclenche tout de suite plutôt que d'attendre
-    // le prochain tick (200 ms d'écart audible sinon).
+    // Sans attendre le tick : un step pile au temps du saut partirait 200 ms en retard, audible.
     _checkSteps();
   }
 
-  /// Horloge, ticker et commentaires sont déjà arrêtés depuis l'entrée du flow.
   Future<void> _pauseAfterFail() async {
+    _tracePause();
     await _stopTtsBounded();
     await _beep.pause();
     await _ambience.pause();
@@ -207,6 +198,7 @@ extension FailFlowOrchestrator on SessionController {
   }
 
   Future<void> _triggerMusicalFail() async {
+    _traceFail();
     final track = session.music!;
     _hadFailThisSession = true;
     _playedAtLastFail = playedElapsed;
@@ -218,14 +210,14 @@ extension FailFlowOrchestrator on SessionController {
     _musicBreathUntil = elapsed + breath;
     _failPhase = FailPhase.breath;
     _notify();
-    await _beep.applyStep(
-      SessionStep(
-        time: 0,
-        mode: SessionMode.breath,
-        duration: (breath.inMilliseconds / 1000).ceil(),
-      ),
-      session.defaultMode,
+    final breathStep = SessionStep(
+      time: 0,
+      mode: SessionMode.breath,
+      duration: (breath.inMilliseconds / 1000).ceil(),
     );
+    final breathing = _beep.applyStep(breathStep, session.defaultMode);
+    _traceStep(breathStep, SessionTraceSource.failBreath);
+    await breathing;
   }
 
   void _endMusicBreath(int seconds) {
@@ -239,19 +231,18 @@ extension FailFlowOrchestrator on SessionController {
     if (last == null) return;
     final duration = last.duration;
     _lastConfigStep = last;
-    _beep.applyStep(
-      SessionStep(
-        time: seconds,
-        from: last.from,
-        to: last.to,
-        bpm: last.bpm,
-        bpmEnd: last.bpmEnd,
-        mode: last.mode,
-        duration:
-            duration == null ? null : max(1, last.time + duration - seconds),
-      ),
-      session.defaultMode,
+    final resumed = SessionStep(
+      time: seconds,
+      from: last.from,
+      to: last.to,
+      bpm: last.bpm,
+      bpmEnd: last.bpmEnd,
+      mode: last.mode,
+      duration:
+          duration == null ? null : max(1, last.time + duration - seconds),
     );
+    _beep.applyStep(resumed, session.defaultMode);
+    _traceStep(resumed, SessionTraceSource.restore);
   }
 
   Future<void> _releaseMusic() async {
@@ -287,8 +278,7 @@ extension FailFlowOrchestrator on SessionController {
     var nextIdx = 0;
 
     void tick() {
-      // Si on n'est plus le completer en cours (un nouveau _runPunishment
-      // a démarré), on stoppe ce tick fantôme sans toucher au state global.
+      // Tick fantôme d'un _runPunishment remplacé : s'arrêter sans toucher à l'état global.
       if (_punishmentCompleter != completer) {
         if (!completer.isCompleted) completer.complete();
         return;
@@ -304,10 +294,10 @@ extension FailFlowOrchestrator on SessionController {
         final step = p.steps[nextIdx];
         if (!step.isTextOnly) {
           _beep.applyStep(step, session.defaultMode);
+          _traceStep(step, SessionTraceSource.punishment);
           modeChanged = true;
         }
         if (step.text.isNotEmpty) {
-          // fire-and-forget — flutter_tts file les phrases consécutives
           _speakScripted(step.text);
         }
         nextIdx++;
@@ -326,13 +316,12 @@ extension FailFlowOrchestrator on SessionController {
       }
     }
 
-    tick(); // déclenche le step à t=0 sans attendre
+    tick();
     _punishmentTicker =
         Timer.periodic(SessionController._tickInterval, (_) => tick());
 
     await completer.future;
-    // Ne nille le champ que si on est toujours owner (sinon on écraserait
-    // la référence d'un appelant suivant qui aurait pris la main).
+    // Seul le propriétaire nille le champ : un appelant suivant a pu le remplacer.
     if (_punishmentCompleter == completer) {
       _punishmentCompleter = null;
     }
@@ -387,7 +376,6 @@ extension FailFlowOrchestrator on SessionController {
     _ticker?.cancel();
     _ticker = null;
     _stopRandomComments();
-    // Borné, comme `triggerFail` : ce flow est tiré sans action de l'utilisatrice.
     await _stopTtsBounded();
     _dropPendingSpeech();
     await _beep.pause();
@@ -398,7 +386,10 @@ extension FailFlowOrchestrator on SessionController {
     _notify();
 
     try {
+      _traceMoment('punishment', {'id': p.id, 'surprise': true});
       await _runPunishment(p);
+      _traceMoment(
+          'punishmentEnd', {if (_punishmentAbandoned) 'abandoned': true});
       if (_isFailFlowAlive(myGen) && !_punishmentAbandoned) {
         _humiliation.onPunishmentCompleted();
         _obedience.onPunishmentCompleted();
@@ -435,6 +426,7 @@ extension FailFlowOrchestrator on SessionController {
       humiliationSession: _humiliation.sessionScore,
       obedience: _obedience.score,
       includeHand: _includeHand,
+      anatomy: _anatomy,
     );
   }
 
@@ -442,6 +434,7 @@ extension FailFlowOrchestrator on SessionController {
     final last = _lastConfigStep;
     if (last == null) return;
     final applying = _beep.applyStep(last, session.defaultMode);
+    _traceStep(last, SessionTraceSource.restore);
     _failPhase = null;
     _currentPunishment = null;
     _state = SessionState.running;
@@ -453,8 +446,7 @@ extension FailFlowOrchestrator on SessionController {
 
   bool _skipToNextSection() {
     final currentSec = elapsedSeconds;
-    // Un défi ne s'arme que si l'horloge traverse sa fenêtre d'armement sous un
-    // tick : le saut est borné à l'ouverture de cette fenêtre.
+    // Un défi ne s'arme que si un tick traverse sa fenêtre : le saut s'arrête à son ouverture.
     final pendingTrigger = _nextPendingChallengeTrigger(currentSec);
     for (var i = _nextStepIndex; i < session.steps.length; i++) {
       final step = session.steps[i];

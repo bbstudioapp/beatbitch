@@ -202,6 +202,8 @@
   "profileDiagnosticItemBadges": "Insignias: los niveles que has desbloqueado.",
   "profileDiagnosticIncludeNicknames": "Incluir mis apodos personalizados",
   "profileDiagnosticIncludeNicknamesSubtitle": "Desactivado por defecto — pueden contener un nombre real.",
+  "profileDiagnosticIncludeSessionTraces": "Adjuntar el detalle de las sesiones",
+  "profileDiagnosticIncludeSessionTracesSubtitle": "Desactivado por defecto — el desarrollo de tus 100 últimas sesiones: consignas, pausas, «NO PUEDO», salidas.",
   "profileDiagnosticShareButton": "Compartir",
   "profileDiagnosticSaveButton": "Guardar",
   "profileDiagnosticDownloadButton": "Descargar",

@@ -966,6 +966,18 @@ abstract class AppLocalizations {
   /// **'Désactivé par défaut — ils peuvent contenir un prénom réel.'**
   String get profileDiagnosticIncludeNicknamesSubtitle;
 
+  /// No description provided for @profileDiagnosticIncludeSessionTraces.
+  ///
+  /// In fr, this message translates to:
+  /// **'Joindre le détail des séances'**
+  String get profileDiagnosticIncludeSessionTraces;
+
+  /// No description provided for @profileDiagnosticIncludeSessionTracesSubtitle.
+  ///
+  /// In fr, this message translates to:
+  /// **'Désactivé par défaut — le déroulé de tes 100 dernières séances : consignes, pauses, « JE PEUX PAS », sorties.'**
+  String get profileDiagnosticIncludeSessionTracesSubtitle;
+
   /// No description provided for @profileDiagnosticShareButton.
   ///
   /// In fr, this message translates to:

@@ -202,6 +202,8 @@
   "profileDiagnosticItemBadges": "Abzeichen: die Stufen, die du freigeschaltet hast.",
   "profileDiagnosticIncludeNicknames": "Meine persönlichen Spitznamen einschließen",
   "profileDiagnosticIncludeNicknamesSubtitle": "Standardmäßig aus — sie können einen echten Vornamen enthalten.",
+  "profileDiagnosticIncludeSessionTraces": "Session-Details anhängen",
+  "profileDiagnosticIncludeSessionTracesSubtitle": "Standardmäßig aus — der Ablauf deiner letzten 100 Sessions: Anweisungen, Pausen, „ICH KANN NICHT“, Abbrüche.",
   "profileDiagnosticShareButton": "Teilen",
   "profileDiagnosticSaveButton": "Speichern",
   "profileDiagnosticDownloadButton": "Herunterladen",

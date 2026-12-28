@@ -12,15 +12,6 @@ import 'package:beat_bitch/services/capability_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Construit un `CapabilityProfile` minimal avec un comfort posé sur un
-/// axe précis. Les autres axes restent vides → `pickOverloadAxis` les
-/// ignore (pas de donnée prouvée).
-///
-/// Pose aussi par défaut `rhythmDepthMax.comfort = 4` (full) — sans ça, le
-/// gating profondeur (cf. bug 5 v0.5.1) exclut tous les axes profonds du
-/// tirage, masquant l'intention du test. Mettre `withDepthAccess: false`
-/// pour simuler une joueuse qui n'a pas encore validé la profondeur en
-/// session normale (rare — utilisé par les tests dédiés au gating).
 CapabilityProfile _profileWithComfort(
   CapabilityAxis axis,
   double comfort, {
@@ -35,10 +26,7 @@ CapabilityProfile _profileWithComfort(
     ),
   };
   if (withDepthAccess && axis != CapabilityAxis.rhythmDepthMax) {
-    // `lastSeenSession` volontairement plus récent que l'axe testé : la
-    // staleness de rhythmDepthMax est ainsi nulle face à l'autre axe →
-    // pickOverloadAxis préfère l'axe testé. Permet de poser la profondeur
-    // requise par le gating bug 5 sans polluer le tirage des autres tests.
+    // Plus récent que l'axe testé : staleness nulle, `pickOverloadAxis` tire l'axe testé.
     entries[CapabilityAxis.rhythmDepthMax] = const CapabilityAxisState(
       best: 4.0,
       comfort: 4.0,
@@ -91,7 +79,6 @@ void main() {
       );
       expect(challenge, isNotNull);
       expect(challenge!.axis, CapabilityAxis.holdThroatStreak);
-      // 10 × 1.30 = 13.
       expect(challenge.targetThreshold, 13);
       expect(challenge.comfortAtCalibration, 10.0);
     });
@@ -111,20 +98,16 @@ void main() {
       expect(challenge, isNotNull);
       expect(challenge!.axis, CapabilityAxis.rhythmBpmCeilThroat);
       expect(challenge.kind, ChallengeAxisKind.bpm);
-      // 100 × 1.30 = 130.
       expect(challenge.targetThreshold, 130);
-      // Rampe : démarre au comfort, monte au seuil cible.
       expect(challenge.bpm, 100);
       expect(challenge.bpmEnd, 130);
       expect(challenge.mode, SessionMode.rhythm);
-      // Convention rhythm : from < to (amplitude obligatoire).
       expect(challenge.from, Position.head);
       expect(challenge.to, Position.throat);
     });
 
     test('axe profondeur : seuil = comfort + 1 cran', () async {
       final svc = ChallengeService();
-      // rhythmDepthMax comfort = 2 (mid) → seuil = cran 3 (throat).
       final profile = _profileWithComfort(CapabilityAxis.rhythmDepthMax, 2);
       final challenge = await svc.buildForSession(
         profile: profile,
@@ -143,10 +126,6 @@ void main() {
         'axes exclus du pickOverloadAxis : fallback exploratoire sur axes vierges (Phase 2)',
         () async {
       final svc = ChallengeService();
-      // Pas de rhythmDepthMax (`withDepthAccess: false`) : le gating bug 5
-      // s'occupe d'exclure les autres axes profonds, le seul candidat
-      // (holdThroatStreak) est aussi exclu manuellement → fallback
-      // exploratoire actif.
       final profile = _profileWithComfort(
         CapabilityAxis.holdThroatStreak,
         10,
@@ -160,8 +139,6 @@ void main() {
         isTutorial: false,
         maxChallengeDurationSeconds: _noTruncationCap,
       );
-      // Phase 2 : le seul axe avec donnée est exclu, mais d'autres axes
-      // pilotants sont vierges → fallback exploratoire actif.
       expect(challenge, isNotNull);
       expect(challenge!.isExploratory, isTrue);
       expect(challenge.axis, isNot(CapabilityAxis.holdThroatStreak));
@@ -177,8 +154,6 @@ void main() {
         isTutorial: false,
         maxChallengeDurationSeconds: _noTruncationCap,
       );
-      // Phase 2 : profil vide → fallback exploratoire (axe vierge tiré au
-      // hasard parmi `CapabilityClamps.overloadableAxes`).
       expect(challenge, isNotNull);
       expect(challenge!.isExploratory, isTrue);
     });
@@ -189,7 +164,6 @@ void main() {
         final svc = ChallengeService();
         final profile =
             _profileWithComfort(CapabilityAxis.rhythmBpmCeilThroat, 100);
-        // 1er essai (attemptsCount = 0) → 5 franchissements.
         final first = await svc.buildForSession(
           profile: profile,
           ceilings: const {},
@@ -201,7 +175,6 @@ void main() {
         expect(first?.axis, CapabilityAxis.rhythmBpmCeilThroat);
         expect(first?.targetCrossings, 5);
 
-        // Incrémente le compteur — le 2e essai monte à 8.
         await svc.incrementAttempts(CapabilityAxis.rhythmBpmCeilThroat);
         final second = await svc.buildForSession(
           profile: profile,
@@ -213,7 +186,6 @@ void main() {
         );
         expect(second?.targetCrossings, 8);
 
-        // 3e essai → 12.
         await svc.incrementAttempts(CapabilityAxis.rhythmBpmCeilThroat);
         final third = await svc.buildForSession(
           profile: profile,
@@ -249,10 +221,6 @@ void main() {
     test(
       'axes franchissement gorge : from/to non-null (régression défi infini)',
       () async {
-        // Régression : `_toOf`/`_fromOf` n'avaient pas de cas pour
-        // gorgeCrossingsBpm{Throat,Full} → `ch.to == null` → le compteur
-        // `_challengeCrossingsCount` (incrémenté sur `e.to == ch.to`) restait
-        // figé à 0 → le défi ne basculait jamais en `atSeuil` → boucle infinie.
         final throatCh = await ChallengeService().buildForSession(
           profile:
               _profileWithComfort(CapabilityAxis.gorgeCrossingsBpmThroat, 100),
@@ -303,18 +271,10 @@ void main() {
   });
 
   group('ChallengeService — signature visuelle (mode, from, to)', () {
-    // Plusieurs axes pilotants partagent la même signature visuelle
-    // côté joueuse (même mode, même from, même to). Quand la session
-    // contient plusieurs défis, exclure uniquement l'axe précédent ne
-    // suffit pas : on peut tirer un 2ᵉ axe différent qui produira un
-    // défi visuellement identique (deux « hold throat » successifs avec
-    // des durées incohérentes parce que dérivées de comforts d'axes
-    // différents). Cf. retour stefsub v0.5.0 (feedback_v0.5.1.md).
     test(
         '2 défis sur 3 axes hold throat synonymes — bug : 2 défis '
         'visuellement identiques', () async {
       final svc = ChallengeService();
-      // Trois axes différents, tous mappés vers (hold, throat, throat).
       const profile = CapabilityProfile({
         CapabilityAxis.holdThroatStreak: CapabilityAxisState(
           best: 14,
@@ -335,9 +295,6 @@ void main() {
           lastSeenSession: 1,
         ),
       });
-      // Simule la boucle de génération de career_screen : on pioche un
-      // défi, on ajoute son axe à excludeAxes, on recommence pour le
-      // défi suivant.
       final excluded = <CapabilityAxis>{};
       final picks = <Challenge>[];
       for (var i = 0; i < 2; i++) {
@@ -352,8 +309,6 @@ void main() {
         if (ch == null) break;
         picks.add(ch);
         excluded.add(ch.axis);
-        // Fix attendu : exclure aussi tous les axes partageant la même
-        // signature visuelle pour éviter le doublon perçu par la joueuse.
         excluded.addAll(ChallengeService.axesSharingVisualSignature(ch.axis));
       }
       expect(picks.length, 2,
@@ -373,13 +328,10 @@ void main() {
           CapabilityAxis.holdThroatStreak);
       expect(group, contains(CapabilityAxis.gorgeApneeStreak));
       expect(group, contains(CapabilityAxis.gorgeEngagementStreak));
-      // L'axe lui-même n'est pas dans le retour (le caller l'a déjà
-      // ajouté à excludeAxes via excluded.add(ch.axis)).
       expect(group, isNot(contains(CapabilityAxis.holdThroatStreak)));
     });
 
     test('axesSharingVisualSignature : holdFullStreak isolé', () {
-      // hold full a sa propre signature (from/to = full), pas de doublon.
       final group = ChallengeService.axesSharingVisualSignature(
           CapabilityAxis.holdFullStreak);
       expect(group, isEmpty);
@@ -387,11 +339,6 @@ void main() {
 
     test('axesSharingVisualSignature : axes rhythm franchissement appariés',
         () {
-      // rhythmBpmCeilThroat = (rhythm, head→throat, bpm) partage sa signature
-      // avec gorgeCrossingsBpmThroat (même mode/from/to/kind) — les deux sont
-      // des défis franchissement gorge identiques à l'œil ; les dédupliquer
-      // ensemble évite d'enchaîner deux défis perçus comme le même. En
-      // revanche pas de collision avec full (mid→full) ni shallow (head→mid).
       final throatGroup = ChallengeService.axesSharingVisualSignature(
           CapabilityAxis.rhythmBpmCeilThroat);
       expect(throatGroup, contains(CapabilityAxis.gorgeCrossingsBpmThroat));
@@ -420,7 +367,6 @@ void main() {
       final gated =
           ChallengeService.unlockGatedAxes(const {UnlockKey.throatPulse});
       expect(gated, isNot(contains(CapabilityAxis.gorgeEngagementStreak)));
-      // gorgeApnee exige fullPulse + fullHold en plus.
       expect(gated, contains(CapabilityAxis.gorgeApneeStreak));
     });
 
@@ -442,10 +388,6 @@ void main() {
         'buildForSession : sans unlocks → gorgeApnee et gorgeEngagement '
         'ne sortent pas même si comfort prouvé', () async {
       final svc = ChallengeService();
-      // Comfort prouvé sur gorgeApnee + gorgeEngagement + holdThroatStreak.
-      // Sans unlocks, gorgeApnee et gorgeEngagement sont gatés ; seul
-      // holdThroatStreak peut sortir (sous réserve du gating profondeur,
-      // qu'on satisfait via rhythmDepthMax).
       const profile = CapabilityProfile({
         CapabilityAxis.rhythmDepthMax: CapabilityAxisState(
           best: 4.0,
@@ -472,10 +414,7 @@ void main() {
           lastSeenSession: 1,
         ),
       });
-      // unlocks vide ≠ mode hérité : le mode hérité utilise un set vide
-      // pour signifier « pas de gating ». Ici, on simule un mode hérité.
-      // On passe explicitement un set non-vide mais sans les keys requises
-      // pour que le gating s'active.
+      // Set non vide : `{}` vaut mode hérité, sans gating.
       final challenge = await svc.buildForSession(
         profile: profile,
         ceilings: const {},
@@ -515,12 +454,8 @@ void main() {
         rng: Random(0),
         isTutorial: false,
         maxChallengeDurationSeconds: _noTruncationCap,
-        // unlocks: default {} → mode hérité, pas de gating.
       );
       expect(challenge, isNotNull);
-      // Sans gating, le seul axe candidat hors rhythmDepthMax est
-      // gorgeApneeStreak (rhythmDepthMax est lastSeen=1 donc moins
-      // attractif que les éventuels axes plus anciens).
       expect(
         challenge!.axis,
         anyOf(
@@ -534,7 +469,6 @@ void main() {
   group('ChallengeService — gating profondeur (bug 5)', () {
     test('depthGatedAxes : profil neuf → tous les axes profonds gatés', () {
       final gated = ChallengeService.depthGatedAxes(null);
-      // 5 axes throat + 3 axes full.
       expect(gated, contains(CapabilityAxis.holdThroatStreak));
       expect(gated, contains(CapabilityAxis.gorgeApneeStreak));
       expect(gated, contains(CapabilityAxis.gorgeEngagementStreak));
@@ -555,7 +489,6 @@ void main() {
         ),
       });
       final gated = ChallengeService.depthGatedAxes(profile);
-      // mid (2) < throat (3) ⇒ tous les axes throat gatés.
       expect(gated, contains(CapabilityAxis.holdThroatStreak));
       expect(gated, contains(CapabilityAxis.rhythmBpmCeilThroat));
       expect(gated, contains(CapabilityAxis.holdFullStreak));
@@ -571,10 +504,8 @@ void main() {
         ),
       });
       final gated = ChallengeService.depthGatedAxes(profile);
-      // throat (3) ≥ throat (3) ⇒ axes throat ouverts.
       expect(gated, isNot(contains(CapabilityAxis.holdThroatStreak)));
       expect(gated, isNot(contains(CapabilityAxis.rhythmBpmCeilThroat)));
-      // full (4) > throat (3) ⇒ axes full restent gatés.
       expect(gated, contains(CapabilityAxis.holdFullStreak));
       expect(gated, contains(CapabilityAxis.rhythmBpmCeilFull));
     });
@@ -595,9 +526,6 @@ void main() {
         'buildForSession : profil sans profondeur throat → pas de défi sur '
         'holdThroatStreak même si comfort posé', () async {
       final svc = ChallengeService();
-      // holdThroatStreak prouvé (via tuto par exemple) mais rhythm.depth_max
-      // reste à mid : on ne reverra plus de défi hold throat tant que
-      // rhythm profondeur n'a pas monté.
       const profile = CapabilityProfile({
         CapabilityAxis.rhythmDepthMax: CapabilityAxisState(
           best: 2.0,
@@ -620,16 +548,12 @@ void main() {
         isTutorial: false,
         maxChallengeDurationSeconds: _noTruncationCap,
       );
-      // rhythmDepthMax reste candidat (son rôle est de pousser la
-      // profondeur — pas gaté).
       expect(challenge, isNotNull);
       expect(challenge!.axis, isNot(CapabilityAxis.holdThroatStreak));
     });
 
     test('buildForSession : tutoriel reste exempté du gating', () async {
       final svc = ChallengeService();
-      // Pas de profil → axes profonds gatés normalement, mais le tuto
-      // est forcé sur holdThroatStreak.
       final challenge = await svc.buildForSession(
         profile: null,
         ceilings: const {},
@@ -665,7 +589,7 @@ void main() {
       );
       expect(challenge, isNotNull);
       expect(challenge!.axis, CapabilityAxis.rhythmDepthMax);
-      expect(challenge.targetThreshold, 3); // mid + 1 cran = throat
+      expect(challenge.targetThreshold, 3);
     });
   });
 
@@ -676,7 +600,7 @@ void main() {
       final svc = ChallengeService();
       const profile = CapabilityProfile({
         CapabilityAxis.rhythmDepthMax: CapabilityAxisState(
-          best: 2.0, // mid
+          best: 2.0,
           comfort: 2.0,
           successRate: 0.9,
           lastSeenSession: 1,
@@ -699,8 +623,6 @@ void main() {
       );
       expect(challenge, isNotNull);
       expect(challenge!.axis, CapabilityAxis.rhythmMotionStreak);
-      // Mapping standard = head→throat ; dégradé à profondeur mid →
-      // (head→mid) ou (tip→mid) selon la convention from<to.
       expect(challenge.to, Position.mid);
       expect(challenge.from!.index, lessThan(Position.mid.index));
     });
@@ -711,7 +633,7 @@ void main() {
       final svc = ChallengeService();
       const profile = CapabilityProfile({
         CapabilityAxis.rhythmDepthMax: CapabilityAxisState(
-          best: 3.0, // throat
+          best: 3.0,
           comfort: 3.0,
           successRate: 0.9,
           lastSeenSession: 100,
@@ -797,7 +719,6 @@ void main() {
       final svc = ChallengeService();
       await svc.recordSessionChallenges([CapabilityAxis.holdThroatStreak]);
       await svc.recordSessionChallenges([CapabilityAxis.rhythmBpmCeilShallow]);
-      // Pas d'union — la liste de la session précédente seule est conservée.
       expect(
         await svc.lastSessionAxes(),
         {CapabilityAxis.rhythmBpmCeilShallow},
@@ -823,9 +744,6 @@ void main() {
       '→ axes différents si pool suffisante',
       () async {
         final svc = ChallengeService();
-        // Profil de stefsub-like : 3 axes prouvés (cf. retour v0.5.0).
-        // Plus un 4ᵉ vierge dans la pool overloadable (pour qu'un axe
-        // alternatif soit dispo après exclusion).
         const profile = CapabilityProfile({
           CapabilityAxis.holdThroatStreak: CapabilityAxisState(
             best: 14,
@@ -846,7 +764,6 @@ void main() {
             lastSeenSession: 5,
           ),
         });
-        // Session N : pick le 1ᵉʳ axe via tirage standard.
         final firstSession = await svc.buildForSession(
           profile: profile,
           ceilings: const {},
@@ -858,8 +775,6 @@ void main() {
         expect(firstSession, isNotNull);
         await svc.recordSessionChallenges([firstSession!.axis]);
 
-        // Session N+1 : exclure les axes de la session N → tirage doit
-        // tomber sur un autre axe prouvé.
         final lastAxes = await svc.lastSessionAxes();
         expect(lastAxes, contains(firstSession.axis));
         final secondSession = await svc.buildForSession(
@@ -889,8 +804,6 @@ void main() {
           ),
         });
         await svc.recordSessionChallenges([CapabilityAxis.holdThroatStreak]);
-        // Exclure le seul axe prouvé : on retombe sur l'exploratoire d'un
-        // axe vierge — c'est le comportement attendu et c'est ok ici.
         final challenge = await svc.buildForSession(
           profile: profile,
           ceilings: const {},
@@ -899,8 +812,6 @@ void main() {
           isTutorial: false,
           maxChallengeDurationSeconds: _noTruncationCap,
         );
-        // L'exploratoire reste activé tant qu'il existe au moins un axe
-        // pilotant vierge non exclu (le cas ici).
         expect(challenge, isNotNull);
         expect(challenge!.isExploratory, isTrue);
         expect(challenge.axis, isNot(CapabilityAxis.holdThroatStreak));
@@ -916,7 +827,6 @@ void main() {
       expect(crossingsTargetForAttempts(3), 17);
       expect(crossingsTargetForAttempts(4), 23);
       expect(crossingsTargetForAttempts(5), 30);
-      // Pas de cap : à 10 défis, 80 franchissements.
       expect(crossingsTargetForAttempts(10), 80);
     });
 
@@ -971,7 +881,6 @@ void main() {
     });
 
     test('minimize bpm : comfort / 1.30 (rampe descendante)', () async {
-      // 60 / 1.30 ≈ 46.
       expect(
         ChallengeService.thresholdFor(
           ChallengeAxisKind.bpm,
@@ -985,7 +894,6 @@ void main() {
 
     test('minimize bpm : plancher à 18 si la division descend plus bas',
         () async {
-      // 20 / 1.30 ≈ 15 → planché à 18.
       expect(
         ChallengeService.thresholdFor(
           ChallengeAxisKind.bpm,
@@ -1001,31 +909,28 @@ void main() {
       expect(
         ChallengeService.thresholdFor(
           ChallengeAxisKind.depthCran,
-          2, // mid
+          2,
           CapabilityAxis.rhythmDepthMax,
           maxDurationSeconds: _noTruncationCap,
         ),
-        3, // throat
+        3,
       );
     });
 
-    test('depthCran : clamp au dernier cran disponible', () async {
-      // comfort = dernier cran → +1 sortirait de la plage, clampé.
-      final lastCran = Position.values.length - 1;
+    test('depthCran : la cible ne dépasse jamais full', () async {
       expect(
         ChallengeService.thresholdFor(
           ChallengeAxisKind.depthCran,
-          lastCran.toDouble(),
+          Position.full.index.toDouble(),
           CapabilityAxis.rhythmDepthMax,
           maxDurationSeconds: _noTruncationCap,
         ),
-        lastCran,
+        Position.full.index,
       );
     });
   });
 
   group('Challenge.nominalDurationSeconds', () {
-    // Construit un Challenge minimal pour tester le getter selon (kind, axis).
     Challenge mk(CapabilityAxis axis, ChallengeAxisKind kind,
         {int threshold = 1}) {
       return Challenge(
@@ -1081,8 +986,6 @@ void main() {
     });
 
     test('axe BPM non listé : fallback 30 s', () async {
-      // breathMinDose est BPM-like (minimize) mais non câblé dans _modeOf —
-      // sert ici de proxy d'un axe pilotant pas encore couvert par la table.
       expect(
         mk(CapabilityAxis.breathMinDose, ChallengeAxisKind.bpm)
             .nominalDurationSeconds,
@@ -1100,7 +1003,6 @@ void main() {
         mode: SessionMode.hold,
         comfortAtCalibration: 5.0,
       );
-      // 5 × 0.30 = 1.5 → planché à 10.
       expect(ch.extensionSeconds, 10);
     });
 
@@ -1112,12 +1014,10 @@ void main() {
         mode: SessionMode.hold,
         comfortAtCalibration: 50.0,
       );
-      // 50 × 0.30 = 15.
       expect(ch.extensionSeconds, 15);
     });
   });
 }
 
-/// Ces tests ne portent pas sur le plafond de durée par palier : celui du
-/// plus long des formats ne tronque aucun de leurs seuils.
+/// Le plafond du plus long des formats ne tronque aucun seuil de ces tests.
 final _noTruncationCap = SessionLengthChoice.longue.maxChallengeDurationSeconds;

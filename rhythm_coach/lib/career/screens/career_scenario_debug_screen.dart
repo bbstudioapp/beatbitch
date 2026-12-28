@@ -6,6 +6,7 @@ import '../../main.dart' show milestoneService;
 import '../../models/session.dart';
 import '../../services/humiliation_engine.dart';
 import '../../services/stats_service.dart';
+import '../../services/user_profile_service.dart';
 import '../../theme/app_theme.dart';
 import '../models/career_generation_inputs.dart';
 import '../models/level_milestone.dart';
@@ -16,11 +17,6 @@ import '../services/milestone_loader.dart';
 import '../services/phrase_bank_loader.dart';
 import '../services/specialization_service.dart';
 
-/// Écran de debug pour visualiser une session générée par le mode carrière
-/// sans la jouer. Permet de faire varier les paramètres d'entrée (niveau,
-/// humil, obed, milestones, unlocks…) et d'inspecter la liste des steps,
-/// le profil stamina projeté, et de simuler un branchement
-/// Supplier ou un fail à un instant précis.
 class CareerScenarioDebugScreen extends StatefulWidget {
   const CareerScenarioDebugScreen({super.key});
 
@@ -35,33 +31,30 @@ class _CareerScenarioDebugScreenState extends State<CareerScenarioDebugScreen> {
   List<LevelMilestone> _catalog = const [];
   SpecializationAllocation _spec = SpecializationAllocation.empty();
 
-  // Inputs.
   int _level = 1;
   double _humil = 0;
   double _obed = 0;
   bool _includeHand = true;
+  AnatomyProfile _anatomy = AnatomyProfile.defaults;
   bool _quickie = false;
   bool _intense = false;
-  int _durationOverride = 0; // 0 = auto
+  int _durationOverride = 0;
   String _milestoneChoice = _kAuto;
   String _finalMilestoneChoice = _kAuto;
   Set<UnlockKey> _unlocks = const {};
   bool _paramsExpanded = true;
   bool _showText = false;
 
-  // Sortie.
   CareerGenerationResult? _result;
   LevelMilestone? _appliedMilestone;
   LevelMilestone? _appliedFinalMilestone;
 
-  // Branche Supplier (régénération à partir d'un instant T).
   CareerGenerationResult? _forkResult;
   int? _forkStartTime;
   int? _forkLevel;
   LevelMilestone? _forkAppliedMilestone;
   LevelMilestone? _forkAppliedFinalMilestone;
 
-  // Snapshot fail simulé (annotation).
   int? _failSimulatedAtStepTime;
   double? _failSimulatedNewHumil;
   double? _failSimulatedNewObed;
@@ -85,10 +78,9 @@ class _CareerScenarioDebugScreenState extends State<CareerScenarioDebugScreen> {
     final spec = await SpecializationService().load();
     final humil = await stats.getHumiliationLevel();
     final obed = await stats.getObedienceLevel();
-    // SynthLevel dérivé des sessions pour initialiser le slider debug
-    // (capped à 20 ici pour rester dans la plage utilisable de l'écran).
     final sessions = await progress.getCompletedSessions();
     final includeHand = await progress.getIncludeHand();
+    final anatomy = await UserProfileService.loadPersistedAnatomy();
     if (!mounted) return;
     setState(() {
       _bank = bank;
@@ -98,6 +90,7 @@ class _CareerScenarioDebugScreenState extends State<CareerScenarioDebugScreen> {
       _obed = obed;
       _level = CareerDifficultyResolver.synthLevelFor(sessions).clamp(1, 20);
       _includeHand = includeHand;
+      _anatomy = anatomy;
       _unlocks = milestoneService.acquiredUnlockKeys();
       _ready = true;
     });
@@ -122,6 +115,7 @@ class _CareerScenarioDebugScreenState extends State<CareerScenarioDebugScreen> {
       durationSeconds: _durationOverride > 0 ? _durationOverride : null,
       specialization: _spec,
       unlockedKeys: _unlocks,
+      anatomy: _anatomy,
       milestones: MilestonePlan(
         bodies: milestone == null ? const [] : [milestone],
         finalMilestone: finalMilestone,
@@ -178,9 +172,6 @@ class _CareerScenarioDebugScreenState extends State<CareerScenarioDebugScreen> {
     if (remaining < begDuration + 30) return;
     final newLevel = (_level + levelJump).clamp(1, 30);
     final genDuration = remaining - begDuration;
-    // Mêmes règles qu'en prod : intense + level+2, mais on prend humil
-    // persisté + obed live (qu'on simule = obed courant — pas de pénalité
-    // de fail simulée ici).
     final milestone = milestoneService.pendingFor(
       humiliationScore: _humil,
       obedience: _obed,
@@ -201,6 +192,7 @@ class _CareerScenarioDebugScreenState extends State<CareerScenarioDebugScreen> {
       humiliationCareer: _humil,
       obedience: _obed,
       unlockedKeys: _unlocks,
+      anatomy: _anatomy,
       milestones: MilestonePlan(
         bodies: milestone == null ? const [] : [milestone],
         finalMilestone: finalMilestone,
@@ -294,8 +286,6 @@ class _CareerScenarioDebugScreenState extends State<CareerScenarioDebugScreen> {
       ),
     );
   }
-
-  // ---------------- Params card ----------------
 
   Widget _buildParamsCard(AppLocalizations t) {
     return Card(
@@ -556,8 +546,6 @@ class _CareerScenarioDebugScreenState extends State<CareerScenarioDebugScreen> {
     );
   }
 
-  // ---------------- Header ----------------
-
   Widget _buildScenarioHeader(AppLocalizations t) {
     final res = _result;
     if (res == null) return const SizedBox.shrink();
@@ -773,8 +761,6 @@ class _CareerScenarioDebugScreenState extends State<CareerScenarioDebugScreen> {
     );
   }
 
-  // ---------------- Steps list ----------------
-
   List<Widget> _buildStepsList(AppLocalizations t) {
     final res = _result;
     if (res == null) return const [];
@@ -876,10 +862,6 @@ class _CareerScenarioDebugScreenState extends State<CareerScenarioDebugScreen> {
         _failSimulatedNextStepTime != null &&
         absTime > _failSimulatedAtStepTime! &&
         absTime < _failSimulatedNextStepTime!;
-    // Fond coloré selon le tag dominant (milestone/boost/final/postFinal)
-    // — remplace les anciens badges textuels qui surchargeaient la ligne.
-    // Priorité : forkRoot > isFailMarker > tag de step. Le tag finalStep
-    // bat boost (un step peut être les deux dans la fenêtre finish).
     Color? tagBg;
     Color? tagBorder;
     if (tags.contains(_StepTag.milestoneFinal)) {
@@ -957,10 +939,6 @@ class _CareerScenarioDebugScreenState extends State<CareerScenarioDebugScreen> {
                     if (humilReq > 0)
                       _chip(
                           '${t.careerDebugHumilReq} ${humilReq.toStringAsFixed(1)}'),
-                    // Les tags milestone/boost/final/postFinal sont
-                    // matérialisés par la couleur de fond de la Card et
-                    // n'apparaissent plus en badge ici — l'œil parse plus
-                    // vite une coloration que de lire un texte.
                   ],
                 ),
                 if (_showText && step.text.isNotEmpty)
@@ -982,11 +960,6 @@ class _CareerScenarioDebugScreenState extends State<CareerScenarioDebugScreen> {
                     padding: const EdgeInsets.only(top: 6),
                     child: Row(
                       children: [
-                        // Lecture : « début → fin » de la stamina projetée
-                        // pour ce step. Sans ce delta on ne distinguait pas
-                        // un breath (rampe ↑) d'un step rythme (rampe ↓) —
-                        // la valeur fin seule pouvait afficher 70 pour un
-                        // breath qui démarrait à 30 et remontait à 70.
                         _miniStat('stam.',
                             '${staminaStart.toStringAsFixed(0)} → ${staminaEnd.toStringAsFixed(0)}'),
                       ],
@@ -1086,8 +1059,6 @@ class _CareerScenarioDebugScreenState extends State<CareerScenarioDebugScreen> {
     );
   }
 
-  // ---------------- Helpers ----------------
-
   List<_StepTag> _tagsFor(SessionStep step, Session session,
       {required bool forkRoot}) {
     final tags = <_StepTag>[];
@@ -1109,8 +1080,6 @@ class _CareerScenarioDebugScreenState extends State<CareerScenarioDebugScreen> {
     }
     if (session.silentFinishStartTime != null &&
         step.time >= session.silentFinishStartTime!) {
-      // Boost = entre silentFinishStartTime et finalStepTime (exclusif),
-      // hors fenêtre milestone-final.
       if (session.finalStepTime != null && step.time < session.finalStepTime!) {
         if (!tags.contains(_StepTag.milestoneFinal)) {
           tags.add(_StepTag.boost);
